@@ -190,9 +190,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: ${{ hashFiles('backend/alembic.ini', 'backend/alembic/**', 'backend/app/**/schemas*.py', 'backend/app/**/*schema*.py', 'backend/src/**/schemas*.py', '**/*.schema.json', '**/openapi*.json', '**/openapi*.yaml', '**/openapi*.yml') != '' }}
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -247,7 +244,8 @@ jobs:
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
-          if [ -f alembic.ini ] && [ -d alembic ]; then
+          if [ -f backend/alembic.ini ] && [ -d backend/alembic ]; then
+            cd backend
             echo "Checking Alembic migration graph..."
             run_cmd alembic heads
             run_cmd alembic history
@@ -262,8 +260,9 @@ jobs:
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
           shopt -s globstar nullglob
-          schema_files=(app/**/schemas*.py app/**/*schema*.py src/**/schemas*.py src/**/*schema*.py)
+          schema_files=(backend/app/**/schemas*.py backend/app/**/*schema*.py backend/src/**/schemas*.py backend/src/**/*schema*.py)
           if [ ${#schema_files[@]} -gt 0 ]; then
+            cd backend
             echo "Compiling backend Python modules..."
             run_cmd python -m compileall app src 2>/dev/null || run_cmd python -m compileall .
             echo "Schema/model modules compile."
