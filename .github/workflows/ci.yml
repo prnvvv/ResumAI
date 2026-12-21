@@ -18,7 +18,6 @@ jobs:
     name: Frontend CI
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: ${{ hashFiles('frontend/package.json') != '' }}
     defaults:
       run:
         working-directory: frontend
@@ -100,7 +99,6 @@ jobs:
     name: Backend CI
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: ${{ hashFiles('backend/pyproject.toml', 'backend/requirements*.txt', 'backend/setup.py', 'backend/setup.cfg') != '' }}
     defaults:
       run:
         working-directory: backend
@@ -108,7 +106,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check backend project exists
+        id: check
+        working-directory: .
+        shell: bash
+        run: |
+          if [ -f backend/pyproject.toml ] || compgen -G "backend/requirements*.txt" >/dev/null || [ -f backend/setup.py ] || [ -f backend/setup.cfg ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No backend project found; skipping backend CI."
+          fi
+
       - name: Detect Python toolchain
+        if: steps.check.outputs.exists == 'true'
         id: py
         working-directory: .
         shell: bash
@@ -125,18 +136,19 @@ jobs:
           fi
 
       - name: Setup Python
+        if: steps.check.outputs.exists == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ steps.py.outputs.version }}
 
       - name: Install uv
-        if: steps.py.outputs.manager == 'uv'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'uv'
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
       - name: Install dependencies (uv)
-        if: steps.py.outputs.manager == 'uv'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'uv'
         shell: bash
         run: |
           if [ -f uv.lock ]; then
@@ -146,7 +158,7 @@ jobs:
           fi
 
       - name: Install dependencies (pip)
-        if: steps.py.outputs.manager == 'pip'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'pip'
         shell: bash
         run: |
           python -m pip install --upgrade pip
@@ -155,6 +167,7 @@ jobs:
           if [ -f pyproject.toml ]; then pip install -e ".[dev]" || pip install -e .; fi
 
       - name: Lint (if configured)
+        if: steps.check.outputs.exists == 'true'
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
@@ -166,6 +179,7 @@ jobs:
           fi
 
       - name: Type check (if configured)
+        if: steps.check.outputs.exists == 'true'
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
@@ -176,6 +190,7 @@ jobs:
           fi
 
       - name: Run tests
+        if: steps.check.outputs.exists == 'true'
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
@@ -189,15 +204,44 @@ jobs:
     name: Schema Validation
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: ${{ hashFiles('backend/alembic.ini', 'backend/alembic/**', 'backend/app/**/schemas*.py', 'backend/app/**/*schema*.py', 'backend/src/**/schemas*.py', '**/*.schema.json', '**/openapi*.json', '**/openapi*.yaml', '**/openapi*.yml') != '' }}
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check schema files exist
+        id: check
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(
+            backend/alembic.ini
+            backend/alembic/**
+            backend/app/**/schemas*.py
+            backend/app/**/*schema*.py
+            backend/src/**/schemas*.py
+            backend/src/**/*schema*.py
+            **/*.schema.json
+            **/openapi*.json
+            **/openapi*.yaml
+            **/openapi*.yml
+          )
+          found=false
+          for f in "${files[@]}"; do
+            case "$f" in
+              *node_modules/*|*.venv/*|*dist/*) continue ;;
+            esac
+            found=true
+            break
+          done
+          if [ "$found" = true ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No schema files found; skipping schema validation."
+          fi
+
       - name: Detect Python toolchain
+        if: steps.check.outputs.exists == 'true'
         id: py
         working-directory: .
         shell: bash
@@ -214,18 +258,20 @@ jobs:
           fi
 
       - name: Setup Python
+        if: steps.check.outputs.exists == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ steps.py.outputs.version }}
 
       - name: Install uv
-        if: steps.py.outputs.manager == 'uv'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'uv'
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
       - name: Install dependencies (uv)
-        if: steps.py.outputs.manager == 'uv'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'uv'
+        working-directory: backend
         shell: bash
         run: |
           if [ -f uv.lock ]; then
@@ -235,19 +281,26 @@ jobs:
           fi
 
       - name: Install dependencies (pip)
-        if: steps.py.outputs.manager == 'pip'
+        if: steps.check.outputs.exists == 'true' && steps.py.outputs.manager == 'pip'
         shell: bash
         run: |
+          if [ ! -d backend ]; then
+            echo "No backend directory; skipping dependency install."
+            exit 0
+          fi
+          cd backend
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
           if [ -f pyproject.toml ]; then pip install -e ".[dev]" || pip install -e .; fi
 
       - name: Validate Alembic migrations (if present)
+        if: steps.check.outputs.exists == 'true'
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
-          if [ -f alembic.ini ] && [ -d alembic ]; then
+          if [ -f backend/alembic.ini ] && [ -d backend/alembic ]; then
+            cd backend
             echo "Checking Alembic migration graph..."
             run_cmd alembic heads
             run_cmd alembic history
@@ -258,12 +311,14 @@ jobs:
           fi
 
       - name: Validate Python schema/model modules (if present)
+        if: steps.check.outputs.exists == 'true'
         shell: bash
         run: |
           run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
           shopt -s globstar nullglob
-          schema_files=(app/**/schemas*.py app/**/*schema*.py src/**/schemas*.py src/**/*schema*.py)
+          schema_files=(backend/app/**/schemas*.py backend/app/**/*schema*.py backend/src/**/schemas*.py backend/src/**/*schema*.py)
           if [ ${#schema_files[@]} -gt 0 ]; then
+            cd backend
             echo "Compiling backend Python modules..."
             run_cmd python -m compileall app src 2>/dev/null || run_cmd python -m compileall .
             echo "Schema/model modules compile."
@@ -272,6 +327,7 @@ jobs:
           fi
 
       - name: Validate JSON schema files (if present)
+        if: steps.check.outputs.exists == 'true'
         working-directory: .
         shell: bash
         run: |
@@ -294,6 +350,7 @@ jobs:
           echo "JSON schema files are well-formed JSON."
 
       - name: Validate OpenAPI spec files (if present)
+        if: steps.check.outputs.exists == 'true'
         working-directory: .
         shell: bash
         run: |
