@@ -1,0 +1,324 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-ci:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ hashFiles('frontend/package.json') != '' }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect package manager
+        id: pm
+        working-directory: .
+        shell: bash
+        run: |
+          if [ -f frontend/pnpm-lock.yaml ]; then
+            echo "manager=pnpm" >> "$GITHUB_OUTPUT"
+            echo "lockfile=frontend/pnpm-lock.yaml" >> "$GITHUB_OUTPUT"
+            echo "install=pnpm install --frozen-lockfile" >> "$GITHUB_OUTPUT"
+          elif [ -f frontend/yarn.lock ]; then
+            echo "manager=yarn" >> "$GITHUB_OUTPUT"
+            echo "lockfile=frontend/yarn.lock" >> "$GITHUB_OUTPUT"
+            echo "install=yarn install --frozen-lockfile" >> "$GITHUB_OUTPUT"
+          else
+            echo "manager=npm" >> "$GITHUB_OUTPUT"
+            echo "lockfile=frontend/package-lock.json" >> "$GITHUB_OUTPUT"
+            if [ -f frontend/package-lock.json ]; then
+              echo "install=npm ci" >> "$GITHUB_OUTPUT"
+            else
+              echo "install=npm install" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Setup pnpm
+        if: steps.pm.outputs.manager == 'pnpm'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: ${{ steps.pm.outputs.manager }}
+          cache-dependency-path: ${{ steps.pm.outputs.lockfile }}
+
+      - name: Install dependencies
+        run: ${{ steps.pm.outputs.install }}
+
+      - name: Lint (if configured)
+        shell: bash
+        run: |
+          has_script() { node -e "const s=(require('./package.json').scripts)||{}; process.exit(s[process.argv[1]]?0:1)" "$1"; }
+          run_script() { if [ "${{ steps.pm.outputs.manager }}" = "npm" ]; then npm run "$1"; else ${{ steps.pm.outputs.manager }} run "$1"; fi; }
+          if has_script lint; then run_script lint; else echo "No lint script configured; skipping."; fi
+
+      - name: Type check (if configured)
+        shell: bash
+        run: |
+          has_script() { node -e "const s=(require('./package.json').scripts)||{}; process.exit(s[process.argv[1]]?0:1)" "$1"; }
+          run_script() { if [ "${{ steps.pm.outputs.manager }}" = "npm" ]; then npm run "$1"; else ${{ steps.pm.outputs.manager }} run "$1"; fi; }
+          if has_script type-check; then run_script type-check
+          elif has_script typecheck; then run_script typecheck
+          elif [ -f tsconfig.json ]; then npx --no-install tsc --noEmit
+          else echo "No type-check script or tsconfig.json; skipping."; fi
+
+      - name: Test (if present)
+        shell: bash
+        run: |
+          has_script() { node -e "const s=(require('./package.json').scripts)||{}; process.exit(s[process.argv[1]]?0:1)" "$1"; }
+          run_script() { if [ "${{ steps.pm.outputs.manager }}" = "npm" ]; then npm run "$1"; else ${{ steps.pm.outputs.manager }} run "$1"; fi; }
+          if has_script test; then run_script test; else echo "No test script configured; skipping."; fi
+
+      - name: Build
+        shell: bash
+        run: |
+          has_script() { node -e "const s=(require('./package.json').scripts)||{}; process.exit(s[process.argv[1]]?0:1)" "$1"; }
+          run_script() { if [ "${{ steps.pm.outputs.manager }}" = "npm" ]; then npm run "$1"; else ${{ steps.pm.outputs.manager }} run "$1"; fi; }
+          if has_script build; then run_script build; else echo "No build script configured; skipping."; fi
+
+  backend-ci:
+    name: Backend CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ hashFiles('backend/pyproject.toml', 'backend/requirements*.txt', 'backend/setup.py', 'backend/setup.cfg') != '' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Python toolchain
+        id: py
+        working-directory: .
+        shell: bash
+        run: |
+          if [ -f backend/uv.lock ] || [ -f backend/pyproject.toml ]; then
+            echo "manager=uv" >> "$GITHUB_OUTPUT"
+          else
+            echo "manager=pip" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f backend/.python-version ]; then
+            echo "version=$(tr -d '[:space:]' < backend/.python-version)" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=3.12" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.py.outputs.version }}
+
+      - name: Install uv
+        if: steps.py.outputs.manager == 'uv'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies (uv)
+        if: steps.py.outputs.manager == 'uv'
+        shell: bash
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --frozen --all-extras --dev
+          else
+            uv sync --all-extras --dev
+          fi
+
+      - name: Install dependencies (pip)
+        if: steps.py.outputs.manager == 'pip'
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e ".[dev]" || pip install -e .; fi
+
+      - name: Lint (if configured)
+        shell: bash
+        run: |
+          run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
+          if [ -f ruff.toml ] || [ -f .ruff.toml ] || grep -q "\[tool.ruff\]" pyproject.toml 2>/dev/null; then
+            run_cmd ruff check .
+            run_cmd ruff format --check .
+          else
+            echo "No Ruff configuration found; skipping lint."
+          fi
+
+      - name: Type check (if configured)
+        shell: bash
+        run: |
+          run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
+          if [ -f mypy.ini ] || [ -f .mypy.ini ] || grep -q "\[tool.mypy\]" pyproject.toml 2>/dev/null || grep -q "\[mypy\]" setup.cfg 2>/dev/null; then
+            if [ -d src ]; then run_cmd mypy src; elif [ -d app ]; then run_cmd mypy app; else run_cmd mypy .; fi
+          else
+            echo "No mypy configuration found; skipping type check."
+          fi
+
+      - name: Run tests
+        shell: bash
+        run: |
+          run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
+          if [ -d tests ] || ls test_*.py *_test.py >/dev/null 2>&1; then
+            run_cmd pytest -q
+          else
+            echo "No tests found; skipping."
+          fi
+
+  schema-validation:
+    name: Schema Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: ${{ hashFiles('backend/alembic.ini', 'backend/alembic/**', 'backend/app/**/schemas*.py', 'backend/app/**/*schema*.py', 'backend/src/**/schemas*.py', '**/*.schema.json', '**/openapi*.json', '**/openapi*.yaml', '**/openapi*.yml') != '' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Python toolchain
+        id: py
+        working-directory: .
+        shell: bash
+        run: |
+          if [ -f backend/uv.lock ] || [ -f backend/pyproject.toml ]; then
+            echo "manager=uv" >> "$GITHUB_OUTPUT"
+          else
+            echo "manager=pip" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f backend/.python-version ]; then
+            echo "version=$(tr -d '[:space:]' < backend/.python-version)" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=3.12" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.py.outputs.version }}
+
+      - name: Install uv
+        if: steps.py.outputs.manager == 'uv'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies (uv)
+        if: steps.py.outputs.manager == 'uv'
+        shell: bash
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --frozen --all-extras --dev
+          else
+            uv sync --all-extras --dev
+          fi
+
+      - name: Install dependencies (pip)
+        if: steps.py.outputs.manager == 'pip'
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e ".[dev]" || pip install -e .; fi
+
+      - name: Validate Alembic migrations (if present)
+        shell: bash
+        run: |
+          run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
+          if [ -f alembic.ini ] && [ -d alembic ]; then
+            echo "Checking Alembic migration graph..."
+            run_cmd alembic heads
+            run_cmd alembic history
+            run_cmd python -m compileall alembic
+            echo "Alembic migration files compile and revision graph is readable."
+          else
+            echo "No Alembic configuration found; skipping."
+          fi
+
+      - name: Validate Python schema/model modules (if present)
+        shell: bash
+        run: |
+          run_cmd() { if [ "${{ steps.py.outputs.manager }}" = "uv" ]; then uv run "$@"; else "$@"; fi; }
+          shopt -s globstar nullglob
+          schema_files=(app/**/schemas*.py app/**/*schema*.py src/**/schemas*.py src/**/*schema*.py)
+          if [ ${#schema_files[@]} -gt 0 ]; then
+            echo "Compiling backend Python modules..."
+            run_cmd python -m compileall app src 2>/dev/null || run_cmd python -m compileall .
+            echo "Schema/model modules compile."
+          else
+            echo "No Python schema modules found; skipping."
+          fi
+
+      - name: Validate JSON schema files (if present)
+        working-directory: .
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(**/*.schema.json)
+          filtered=()
+          for f in "${files[@]}"; do
+            [[ "$f" == *node_modules/* || "$f" == *.venv/* || "$f" == *dist/* ]] && continue
+            filtered+=("$f")
+          done
+          if [ ${#filtered[@]} -eq 0 ]; then
+            echo "No *.schema.json files found; skipping."
+            exit 0
+          fi
+          python -m pip install --quiet jsonschema
+          for f in "${filtered[@]}"; do
+            echo "Validating $f"
+            python -c "import json,sys; json.load(open(sys.argv[1], encoding='utf-8'))" "$f"
+          done
+          echo "JSON schema files are well-formed JSON."
+
+      - name: Validate OpenAPI spec files (if present)
+        working-directory: .
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(**/openapi*.json **/openapi*.yaml **/openapi*.yml)
+          filtered=()
+          for f in "${files[@]}"; do
+            [[ "$f" == *node_modules/* || "$f" == *.venv/* || "$f" == *dist/* ]] && continue
+            filtered+=("$f")
+          done
+          if [ ${#filtered[@]} -eq 0 ]; then
+            echo "No OpenAPI spec files found; skipping."
+            exit 0
+          fi
+          python -m pip install --quiet pyyaml openapi-spec-validator
+          python - <<'PY' "${filtered[@]}"
+          import json, sys
+          from pathlib import Path
+          import yaml
+          from openapi_spec_validator import validate
+
+          for name in sys.argv[1:]:
+              path = Path(name)
+              data = json.loads(path.read_text(encoding='utf-8')) if path.suffix == '.json' else yaml.safe_load(path.read_text(encoding='utf-8'))
+              validate(data)
+              print(f'Valid: {path}')
+          PY
+          echo "OpenAPI specs are valid."
