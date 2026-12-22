@@ -198,15 +198,25 @@ def decompose_requirements(
 
     candidates: list[str] = []
     for raw_line in combined.splitlines():
+        is_listed = bool(_BULLET_OR_NUMBER.match(raw_line))
         line = normalize_whitespace(_BULLET_OR_NUMBER.sub("", raw_line))
         if len(line) < _MIN_REQUIREMENT_CHARS or _NOISE.match(line):
             continue
         for part in _SENTENCE_SPLIT.split(line):
             sentence = normalize_whitespace(part.strip(" :;,-"))
-            if _MIN_REQUIREMENT_CHARS <= len(
-                sentence
-            ) <= _MAX_REQUIREMENT_CHARS and not _NOISE.match(sentence):
-                candidates.append(sentence)
+            if not (_MIN_REQUIREMENT_CHARS <= len(sentence) <= _MAX_REQUIREMENT_CHARS):
+                continue
+            if _NOISE.match(sentence):
+                continue
+            # Skip standalone short headings/titles such as "Senior Backend Engineer".
+            if (
+                not is_listed
+                and len(sentence.split()) < 4
+                and not _REQUIRED_CUES.search(sentence)
+                and not _PREFERRED_CUES.search(sentence)
+            ):
+                continue
+            candidates.append(sentence)
 
     requirements: list[Requirement] = []
     seen: set[str] = set()

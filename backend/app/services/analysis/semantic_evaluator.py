@@ -106,14 +106,18 @@ def run_semantic_evaluation(
     )
 
 
-def _requirement_quote(term: str, index: EvidenceIndex) -> EvidenceRef | None:
-    """Find a verified resume line containing the exact deterministic keyword."""
-    needle = normalize_whitespace(term).lower()
-    for line in index.raw_text.splitlines():
-        if needle in normalize_whitespace(line).lower():
-            ref = index.find(line[:240])
-            if ref is not None and index.claim_quote(ref.quote):
-                return ref
+def _requirement_quote(
+    hits: list[str], features: ResumeFeatures, index: EvidenceIndex
+) -> EvidenceRef | None:
+    """Find a verified resume line, preferring experience/project evidence over skills."""
+    for source_text in (features.evidence_content, features.raw_text):
+        for needle in hits:
+            term = normalize_whitespace(needle).lower()
+            for line in source_text.splitlines():
+                if term in normalize_whitespace(line).lower():
+                    ref = index.find(line[:240])
+                    if ref is not None and index.claim_quote(ref.quote):
+                        return ref
     return None
 
 
@@ -123,7 +127,12 @@ def reconcile_semantic_output(
     index: EvidenceIndex,
 ) -> ReconciledSemantic:
     """Verify all LLM evidence quotes against the source and downgrade unsupported claims."""
-    by_id = {item.requirement_id: item for item in output.requirements}
+    by_id: dict[str, LlmRequirement] = {}
+    for item in output.requirements:
+        verified_quotes = index.verify(item.evidence_quotes, max_items=3)
+        by_id[item.requirement_id] = item.model_copy(
+            update={"evidence_quotes": [ref.quote for ref in verified_quotes]}
+        )
     findings: list[LlmFinding] = []
     for finding in output.findings[:_MAX_FINDINGS]:
         if not finding.evidence_quote.strip() or not finding.note.strip():
@@ -186,8 +195,16 @@ def build_requirement_matches(
     for requirement in requirements:
         hits = keyword_hits(requirement.keywords, resume_features.raw_text)
         llm = reconciled.requirements.get(requirement.requirement_id)
-        verified_llm = index.verify(llm.evidence_quotes, max_items=2) if llm else []
-        direct_quote = _requirement_quote(hits[0], index) if hits and not verified_llm else None
+        # Quotes were already verified and claimed during reconciliation; re-anchor only.
+        verified_llm: list[EvidenceRef] = []
+        if llm:
+            for quote in llm.evidence_quotes[:2]:
+                ref = index.find(quote)
+                if ref is not None:
+                    verified_llm.append(ref)
+        direct_quote = (
+            _requirement_quote(hits, resume_features, index) if hits and not verified_llm else None
+        )
         evidence = verified_llm or ([direct_quote] if direct_quote else [])
 
         if hits:
@@ -199,7 +216,7 @@ def build_requirement_matches(
 
         demonstrated = any(
             normalize_whitespace(ref.quote).lower() in evidence_text for ref in evidence
-        )
+        ) or any(normalize_whitespace(hit).lower() in evidence_text for hit in hits)
         mention_only = bool(
             hits
             and not demonstrated

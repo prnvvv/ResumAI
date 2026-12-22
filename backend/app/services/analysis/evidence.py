@@ -68,10 +68,7 @@ def normalize_whitespace(text: str) -> str:
 
 def normalize_token(token: str) -> str:
     """Conservative normalization for exact keyword matching (no semantic claims)."""
-    value = token.lower().strip(".,;:()[]{}\"'")
-    if len(value) > 4 and value.endswith("s") and not value.endswith("ss"):
-        value = value[:-1]
-    return value
+    return token.lower().strip(".,;:()[]{}\"'")
 
 
 def tokenize(text: str, *, remove_stopwords: bool = True) -> list[str]:
@@ -99,7 +96,7 @@ def keyword_hits(keywords: Iterable[str], text: str) -> list[str]:
         if " " in lowered or "/" in lowered or "+" in lowered or "#" in lowered:
             found = lowered in normalized_text
         else:
-            found = lowered in tokens
+            found = normalize_token(cleaned) in tokens
         if found:
             seen.add(lowered)
             hits.append(cleaned)
