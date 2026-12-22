@@ -7,8 +7,8 @@ of scope here and integrate through a documented extraction contract.
 
 ## Quick start
 
-From the repository root, the run scripts use a root `.venv` created from `requirements.txt`
-automatically:
+From the repository root, every run script invokes `scripts/ensure-venv.sh` automatically
+before booting and keeps a root `.venv` in sync with `requirements.txt` (no separate setup step):
 
 ```bash
 ./scripts/run-all.sh          # run frontend + backend together

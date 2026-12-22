@@ -58,7 +58,7 @@ Based on the project specification in `AGENTS.md` (no application code is commit
 ├── README.md
 ├── requirements.txt        # Pinned backend runtime dependencies for root .venv
 ├── scripts/
-│   ├── ensure-venv.sh      # Create root .venv and sync requirements.txt
+│   ├── ensure-venv.sh      # Shared .venv bootstrap (called by run scripts)
 │   ├── run-backend.sh      # FastAPI (uvicorn) on http://127.0.0.1:8000
 │   ├── run-frontend.sh     # Vite dev server on http://localhost:5173
 │   └── run-all.sh          # Run both together and stop both on exit
@@ -120,8 +120,10 @@ Use only the variables required by the actual implementation; keep `.env.example
 
 ### 3. Run backend and frontend (scripts)
 
-`requirements.txt` at the repository root pins the backend runtime dependencies. The scripts
-create a root `.venv` automatically when it is missing and reinstall dependencies whenever
+`requirements.txt` at the repository root pins the backend runtime dependencies. Every run
+script (`run-backend.sh`, `run-frontend.sh`, and `run-all.sh`) invokes `scripts/ensure-venv.sh`
+automatically before booting, so no separate virtualenv step is required. It creates root
+`.venv` when missing, recreates incomplete virtualenvs, and re-syncs pinned dependencies whenever
 `requirements.txt` changes. `frontend/node_modules` is installed on first run if missing.
 
 ```bash
@@ -131,12 +133,6 @@ create a root `.venv` automatically when it is missing and reinstall dependencie
 # Or run them separately
 ./scripts/run-backend.sh    # http://127.0.0.1:8000 (docs at /docs)
 ./scripts/run-frontend.sh   # http://localhost:5173
-```
-
-To create or refresh the virtualenv without starting the backend:
-
-```bash
-./scripts/ensure-venv.sh
 ```
 
 Optional overrides: `BACKEND_HOST` and `BACKEND_PORT` for `run-backend.sh`; extra arguments are
