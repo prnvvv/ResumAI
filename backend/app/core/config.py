@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from environment variables and backend/.env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "ResumAI API"
+    app_version: str = "0.1.0"
+    app_env: str = "development"
+    log_level: str = "INFO"
+    api_v1_prefix: str = "/api/v1"
+
+    database_url: str = "sqlite:///./var/resumai.db"
+    auto_create_tables: bool = True
+
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    storage_backend: str = "local"
+    storage_dir: Path = Path("./var/storage")
+    max_upload_bytes: int = 10 * 1024 * 1024
+    guest_retention_hours: int = 24
+    parser_timeout_seconds: float = 15.0
+    max_zip_uncompressed_bytes: int = 50 * 1024 * 1024
+    max_extracted_characters: int = 500_000
+
+    supabase_url: str | None = None
+    supabase_jwt_secret: str | None = None
+    supabase_service_role_key: str | None = None
+    storage_bucket: str | None = None
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator(
+        "supabase_url",
+        "supabase_jwt_secret",
+        "supabase_service_role_key",
+        "storage_bucket",
+        mode="before",
+    )
+    @classmethod
+    def _empty_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return the cached application settings."""
+    return Settings()
