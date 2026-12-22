@@ -1,9 +1,10 @@
 # ResumAI Backend
 
-FastAPI service for ResumAI. The first module is the resume ingestion pipeline: PDF/DOCX upload
-validation, private storage, deterministic parsing, normalization, guest/ephemeral processing, and
-authenticated per-user history. AI analysis, ATS simulation, and job matching are intentionally out
-of scope here and integrate through a documented extraction contract.
+FastAPI service for ResumAI. The resume ingestion pipeline handles PDF/DOCX upload validation,
+private storage, deterministic parsing, normalization, guest/ephemeral processing, and
+authenticated per-user history. The evaluation layer consumes its documented extraction contract to
+produce three independent scores (Resume Quality, Job Compatibility, and a text-based ATS parseability
+simulation) using deterministic scoring plus Groq semantic classification and evidence only.
 
 ## Quick start
 
@@ -47,9 +48,10 @@ Layer-first modular monolith (backend-only):
 routers -> schemas (Pydantic) -> services -> validators / parsers / normalizers / storage -> database
 ```
 
-- `app/routers/`: thin HTTP endpoints (`health_router.py`, `resume_router.py`)
+- `app/routers/`: thin HTTP endpoints (`health_router.py`, `resume_router.py`, `analysis_router.py`)
 - `app/schemas/`: Pydantic request/response models and field validators
-- `app/services/`: use-case orchestration and ORM->response mapping
+- `app/services/`: use-case orchestration, ORM->response mapping, and `analysis/` scoring modules
+- `app/ai/`: centralized Groq client and versioned evaluation prompts
 - `app/validators/`: upload/file detection and structural validation
 - `app/parsers/`: PDF/DOCX parsers + parser registry
 - `app/normalizers/`: deterministic extraction normalization
@@ -57,16 +59,18 @@ routers -> schemas (Pydantic) -> services -> validators / parsers / normalizers 
 - `app/database/`: SQLAlchemy models, repositories, session
 - `app/domain/`: shared errors and status enums
 - `app/core/`: config, auth, logging
-- `tests/unit_testing/`: pure unit tests (auth decoding, validators, parsers)
+- `tests/unit_testing/`: pure unit tests (auth, validators, parsers, deterministic/semantic scoring)
 - `tests/integration_testing/`: API tests (TestClient + SQLite + temporary storage)
 
-Future AI/ATS modules will use Groq models via the Groq API; credentials come from environment
-variables, never source code.
+Groq credentials come from environment variables (`GROQ_API_KEY`, server-side only), never source
+code or the frontend.
 
-See [`docs/resume_ingestion.md`](docs/resume_ingestion.md#architecture) for the full tree.
+See [`docs/resume_ingestion.md`](docs/resume_ingestion.md#architecture) for the ingestion tree and
+[`docs/resume_evaluation.md`](docs/resume_evaluation.md#architecture) for the evaluation tree.
 
 ## Documentation
 
-See [`docs/resume_ingestion.md`](docs/resume_ingestion.md) for architecture, configuration, API
-endpoints, error codes, security model, guest retention/cleanup, and the AI/ATS integration
-contract.
+- [`docs/resume_ingestion.md`](docs/resume_ingestion.md): ingestion architecture, configuration, API
+  endpoints, error codes, security model, guest retention/cleanup, and extraction contract.
+- [`docs/resume_evaluation.md`](docs/resume_evaluation.md): evaluation pipeline, rubric weights and
+  criteria, Groq safeguards, API endpoints, caching, and limitations.
