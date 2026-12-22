@@ -240,6 +240,27 @@ def test_evidence_tiers_use_quote_content_not_section_label() -> None:
     )
 
 
+def test_short_keyword_evidence_uses_token_boundaries_not_substrings() -> None:
+    raw = (
+        "Priyanka Kaliraj\npri2303k@gmail.com | Chennai, India\n"
+        "EXPERIENCE\n- Built an AI chatbot using Dialogflow and Python for legal guidance.\n"
+        "SKILLS\nPython, SQL\n"
+    )
+    sections = _sections(
+        ("Header", "Priyanka Kaliraj\npri2303k@gmail.com | Chennai, India"),
+        ("Experience", "- Built an AI chatbot using Dialogflow and Python for legal guidance."),
+        ("Skills", "Python, SQL"),
+    )
+    report = _report(raw, sections=sections, jd="Required: AI.")
+    match = report.job_compatibility.requirements[0]
+    assert match.classification == MatchClassification.EXPLICIT
+    quotes = [ref.quote for ref in match.evidence]
+    assert quotes
+    assert not any("gmail" in q.lower() or "chennai" in q.lower() for q in quotes)
+    assert any("AI chatbot" in q for q in quotes)
+    assert match.evidence_tier == EvidenceTier.DEMONSTRATED
+
+
 def test_legacy_semantic_classification_is_normalized_in_reconciliation() -> None:
     from app.services.analysis.evidence import EvidenceIndex
     from app.services.analysis.semantic_evaluator import reconcile_semantic_output

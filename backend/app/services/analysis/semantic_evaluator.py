@@ -137,13 +137,11 @@ def _requirement_quotes(
     hits: list[str], features: ResumeFeatures, index: EvidenceIndex
 ) -> list[EvidenceRef]:
     """Find independent verified resume lines, preferring work content over skills/header."""
-    needles = [normalize_whitespace(needle).lower() for needle in hits]
+    needles = [normalize_whitespace(needle) for needle in hits]
     candidates: list[str] = []
     for source_text in (features.evidence_content, features.raw_text):
         candidates.extend(
-            line[:240]
-            for line in source_text.splitlines()
-            if any(term in normalize_whitespace(line).lower() for term in needles)
+            line[:240] for line in source_text.splitlines() if keyword_hits(needles, line)
         )
     return _independent_quotes(candidates, index, claim=True)
 
