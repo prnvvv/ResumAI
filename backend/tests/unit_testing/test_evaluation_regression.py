@@ -34,7 +34,7 @@ def _semantic_output() -> LlmEvaluationOutput:
         requirements=[
             LlmRequirement(
                 requirement_id="REQ-004",
-                classification=MatchClassification.SEMANTIC,
+                classification=MatchClassification.STRONG_SEMANTIC,
                 evidence_quotes=[
                     "Automated regression tests and reduced production incidents by 20%."
                 ],
@@ -95,13 +95,16 @@ def test_full_pipeline_regression_fixed_fixtures() -> None:
     # Exact deterministic assertions for Resume Quality and ATS Compatibility.
     criteria = report_criteria_dict(report)
     rq = criteria["resume_quality"]
-    assert rq["impact"]["score"] == 91.4
+    assert rq["impact"]["score"] == 91.0
     assert rq["completeness"]["score"] == 100.0
-    assert rq["clarity"]["score"] == 70.0
+    assert rq["clarity"]["score"] == 100.0
     assert rq["coherence"]["score"] == 100.0
     assert rq["presentation"]["score"] == 100.0
-    assert report.resume_quality.score == 91.4
+    assert report.resume_quality.score == 97.0
     assert report.resume_quality.status == DimensionStatus.EVALUATED
+    assert report.resume_quality.evaluation_coverage.applicable_criteria == 5
+    assert report.ats_compatibility.evaluation_coverage.weight_percent == 100.0
+    assert report.cacheable is True
     assert criteria["ats_compatibility"] == {
         "extractability": {"score": 100.0, "points": 35.0, "applicable": True},
         "section_recognition": {"score": 100.0, "points": 25.0, "applicable": True},
@@ -123,10 +126,15 @@ def test_full_pipeline_regression_fixed_fixtures() -> None:
 
     # Tolerance-based semantic / Job Compatibility assertions.
     jc = criteria["job_compatibility"]
-    assert report.job_compatibility.score is not None
-    assert abs(report.job_compatibility.score - 83.2) <= TOLERANCE
-    assert abs(jc["requirement_coverage"]["score"] - 90.0) <= TOLERANCE
-    assert abs(jc["evidence_strength"]["score"] - 92.2) <= TOLERANCE
+    assert report.job_compatibility.score == 83.0
+    assert jc["requirement_coverage"]["score"] == 90.0
+    assert jc["evidence_strength"]["score"] == 92.0
+    breakdown = report.job_compatibility.requirement_coverage_breakdown
+    assert breakdown is not None
+    assert breakdown.required.total == 4
+    assert breakdown.required.explicit == 4
+    assert breakdown.preferred.total == 2
+    assert breakdown.preferred.not_detected == 1
     assert jc["keyword_alignment"]["applicable"] is True
     assert abs(jc["seniority_alignment"]["score"] - 76.0) <= TOLERANCE
     assert report.job_compatibility.confidence >= 0.9
@@ -224,7 +232,9 @@ def test_target_role_alone_does_not_create_a_spurious_requirement() -> None:
     assert "No job description was supplied" in report.summary
     assert report.resume_quality.score is not None
     assert report.ats_compatibility.score is not None
-    assert report.versions.deterministic_version == "1.0.2"
+    assert report.versions.deterministic_version == "2.0.0"
+    assert report.versions.rubric_version == "1.1.0"
+    assert report.versions.prompt_version == "2.0.0"
 
 
 def test_recommendations_do_not_contradict_clean_readability_or_bullet_signals() -> None:

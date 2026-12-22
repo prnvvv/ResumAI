@@ -13,6 +13,7 @@ from app.services.analysis.rubric import DEFAULT_WEIGHTS, load_rubric
 from app.services.analysis.scoring import (
     compute_criteria_scores,
     compute_dimension_confidence,
+    compute_evaluation_coverage,
     input_quality_score,
     no_major_changes_needed,
 )
@@ -72,14 +73,20 @@ def test_deterministic_quality_and_ats_exact_scores() -> None:
     assert ats.score is not None
     assert ats.score > 80.0
     criteria = {item.key: item for item in quality.criteria}
-    assert criteria["impact"].score == round(6 / 7 * 60 + 1 * 40, 1)
+    assert criteria["impact"].score == float(round(6 / 7 * 60 + 1 * 40))
+    assert criteria["clarity"].score == 100.0
+    assert criteria["presentation"].score == 100.0
     assert criteria["completeness"].score == 100.0
     assert criteria["coherence"].score == 100.0
+    assert quality.evaluation_coverage.applicable_criteria == 5
+    assert quality.evaluation_coverage.weight_percent == 100.0
+    assert ats.evaluation_coverage.applicable_criteria == 4
     ats_criteria = {item.key: item for item in ats.criteria}
     assert ats_criteria["extractability"].score == 100.0
     assert ats_criteria["section_recognition"].score == 100.0
-    assert sum(item.points for item in quality.criteria) == pytest.approx(quality.score, abs=0.2)
-    assert sum(item.points for item in ats.criteria) == pytest.approx(ats.score, abs=0.2)
+    # Criterion points sum to the whole-number dimension score within 0.5 rounding.
+    assert sum(item.points for item in quality.criteria) == pytest.approx(quality.score, abs=0.5)
+    assert sum(item.points for item in ats.criteria) == pytest.approx(ats.score, abs=0.5)
 
 
 def test_weak_resume_scores_lower_without_auto_zero_on_missing_data() -> None:
@@ -150,6 +157,10 @@ def test_scoring_renormalizes_inapplicable_criteria_and_confidence_bounds() -> N
     ]
     _, score = compute_criteria_scores(items, {"a": 60.0, "b": 40.0})
     assert score == 80.0  # inapplicable excluded, not scored zero
+    coverage = compute_evaluation_coverage(items, {"a": 60.0, "b": 40.0})
+    assert coverage.applicable_criteria == 1
+    assert coverage.total_criteria == 2
+    assert coverage.weight_percent == 60.0  # reported separately; score is not penalized
     assert compute_dimension_confidence(items, 0.5) <= 1.0
     assert input_quality_score([], 10) == 0.4
 

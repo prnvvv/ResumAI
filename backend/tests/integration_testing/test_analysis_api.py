@@ -110,14 +110,21 @@ def test_guest_evaluation_cache_history_and_degradation(
     assert history.json()["items"][0]["analysis_id"] == first["analysis_id"]
     assert history.json()["items"][0]["rubric_version"] == report.versions.rubric_version
 
-    # Same inputs hit the exact cache and do not create a duplicate record.
-    cached = _evaluate(client, document_id, guest_token=token)
-    assert cached.status_code == 200
-    assert cached.json()["cached"] is True
-    assert cached.json()["analysis_id"] == first["analysis_id"]
+    # Degraded reports are persisted for history but never reused as a cache hit,
+    # so a retry can recover semantic classification.
+    repeated = _evaluate(client, document_id, guest_token=token)
+    assert repeated.status_code == 200
+    assert repeated.json()["cached"] is False
+    assert repeated.json()["analysis_id"] != first["analysis_id"]
     assert (
-        client.get(f"/api/v1/resumes/{document_id}/analyses", headers=headers).json()["total"] == 1
+        client.get(f"/api/v1/resumes/{document_id}/analyses", headers=headers).json()["total"] == 2
     )
+    session = _db()
+    try:
+        rows = session.query(ResumeAnalysis).all()
+        assert all(row.cacheable is False for row in rows)
+    finally:
+        session.close()
 
     # A different JD must produce a new, non-cached evaluation.
     changed = _evaluate(
@@ -135,8 +142,52 @@ def test_guest_evaluation_cache_history_and_degradation(
     latest_after = client.get(f"/api/v1/resumes/{document_id}/analyses/latest", headers=headers)
     assert latest_after.json()["analysis_id"] == changed.json()["analysis_id"]
     assert (
-        client.get(f"/api/v1/resumes/{document_id}/analyses", headers=headers).json()["total"] == 2
+        client.get(f"/api/v1/resumes/{document_id}/analyses", headers=headers).json()["total"] == 3
     )
+
+
+def test_degraded_evaluation_is_retryable_once_semantic_service_recovers(
+    app, client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    settings.groq_api_key = "test-key"
+    should_fail = True
+
+    class FlakyGroqClient(FakeGroqClient):
+        def complete_structured(self, **kwargs: object) -> tuple[LlmEvaluationOutput, object]:
+            if should_fail:
+                from app.domain.analysis_errors import AiProviderError
+
+                raise AiProviderError()
+            return super().complete_structured(**kwargs)
+
+    monkeypatch.setattr(analysis_service, "GroqClient", FlakyGroqClient)
+    document_id, token = _create_guest_document(client)
+
+    degraded = _evaluate(client, document_id, guest_token=token)
+    assert degraded.status_code == 200, degraded.text
+    assert degraded.json()["report"]["usage"]["api_calls"] == 0
+    assert degraded.json()["report"]["cacheable"] is False
+
+    should_fail = False
+    recovered = _evaluate(client, document_id, guest_token=token)
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["cached"] is False
+    assert recovered.json()["report"]["cacheable"] is True
+    assert recovered.json()["report"]["usage"]["api_calls"] == 1
+    assert not recovered.json()["report"]["warnings"]
+
+    # Complete semantic report is now cacheable.
+    cached = _evaluate(client, document_id, guest_token=token)
+    assert cached.json()["cached"] is True
+    assert cached.json()["analysis_id"] == recovered.json()["analysis_id"]
+
+    session = _db()
+    try:
+        rows = session.query(ResumeAnalysis).all()
+        assert len(rows) == 2
+        assert sorted(row.cacheable for row in rows) == [False, True]
+    finally:
+        session.close()
 
 
 def test_analysis_endpoints_enforce_ownership_and_error_envelope(
