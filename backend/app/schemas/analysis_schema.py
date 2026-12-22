@@ -99,7 +99,7 @@ class CriterionScore(BaseModel):
     key: str
     label: str
     rule_id: str
-    weight: float = Field(ge=0.0, le=1.0)
+    weight: float = Field(ge=0.0, le=100.0)
     score: float | None = Field(default=None, ge=0.0, le=100.0)
     points: float = Field(default=0.0, ge=0.0)
     applicable: bool = True
