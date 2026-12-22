@@ -224,7 +224,37 @@ def test_target_role_alone_does_not_create_a_spurious_requirement() -> None:
     assert "No job description was supplied" in report.summary
     assert report.resume_quality.score is not None
     assert report.ats_compatibility.score is not None
-    assert report.versions.deterministic_version == "1.0.1"
+    assert report.versions.deterministic_version == "1.0.2"
+
+
+def test_recommendations_do_not_contradict_clean_readability_or_bullet_signals() -> None:
+    settings = Settings(_env_file=None, groq_api_key="test-key")
+    rubric = load_rubric(settings)
+    text = (
+        "Jane Doe\njane@example.com\n\n"
+        "• Built a short Python script for data checks.\n"
+        "• Maintained a small React dashboard for reporting.\n"
+        "• Wrote tests for REST endpoints and documented setup.\n"
+    )
+    report = build_evaluation_report(
+        make_payload(
+            raw_text=text,
+            sections=[{"heading": "Header", "content": text}],
+            job_description=None,
+        ),
+        EvaluationContext(),
+        settings=settings,
+        rubric=rubric,
+        client=FakeGroqClient(LlmEvaluationOutput()),
+    )
+    rec_ids = {
+        rec.id
+        for dim in (report.resume_quality, report.ats_compatibility)
+        for rec in dim.recommendations
+    }
+    assert "REC-resume_quality-clarity" not in rec_ids
+    assert "REC-resume_quality-presentation" not in rec_ids
+    assert "REC-resume_quality-completeness" in rec_ids
 
 
 def test_weak_resume_with_extraction_warnings_reduces_confidence() -> None:

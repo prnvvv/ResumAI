@@ -155,7 +155,7 @@ class EvaluationVersions(BaseModel):
     rubric_version: str
     prompt_version: str
     model: str | None = None
-    deterministic_version: str = "1.0.1"
+    deterministic_version: str = "1.0.2"
 
 
 class UsageInfo(BaseModel):

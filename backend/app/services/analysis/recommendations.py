@@ -109,6 +109,10 @@ def _deterministic_criterion_recommendations(
                 )
             )
         elif criterion.key == "clarity":
+            # 70 is the rubric baseline when no long lines are present; do not suggest
+            # shortening lines that are already within the readability bounds.
+            if features.long_line_ratio <= 0 and features.avg_line_length <= 110.0:
+                continue
             results.append(
                 _make(
                     rec_id=rec_id,
@@ -141,6 +145,17 @@ def _deterministic_criterion_recommendations(
                 )
             )
         elif criterion.key == "presentation":
+            markers = features.bullet_markers
+            dominant_ratio = (
+                max(markers.count(marker) for marker in set(markers)) / len(markers)
+                if markers
+                else 1.0
+            )
+            # Only advise on bullet consistency when it is actually inconsistent. Low
+            # presentation scores from few recognized sections are already covered by the
+            # completeness/section-recognition recommendations.
+            if dominant_ratio >= 0.9:
+                continue
             results.append(
                 _make(
                     rec_id=rec_id,
