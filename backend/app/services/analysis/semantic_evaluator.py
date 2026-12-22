@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.domain.analysis_errors import AppError
 from app.schemas.analysis_schema import (
     EvidenceRef,
+    EvidenceTier,
     GapType,
     LlmEvaluationOutput,
     LlmFinding,
@@ -21,6 +22,7 @@ from app.schemas.analysis_schema import (
 )
 from app.services.analysis.deterministic_evaluator import ResumeFeatures
 from app.services.analysis.evidence import EvidenceIndex, keyword_hits, normalize_whitespace
+from app.services.analysis.evidence_tiers import resolve_evidence_tier
 from app.services.analysis.requirements import Requirement
 from app.services.analysis.scoring import compute_requirement_confidence
 
@@ -106,19 +108,44 @@ def run_semantic_evaluation(
     )
 
 
-def _requirement_quote(
+_MAX_EVIDENCE_PER_REQUIREMENT = 3
+
+
+def _independent_quotes(
+    candidates: list[str], index: EvidenceIndex, *, claim: bool = False
+) -> list[EvidenceRef]:
+    """Keep distinct, non-overlapping verified quotes (canonical claim deduplication)."""
+    refs: list[EvidenceRef] = []
+    seen: list[str] = []
+    for candidate in candidates:
+        ref = index.find(candidate[:240])
+        if ref is None:
+            continue
+        if claim and not index.claim_quote(ref.quote):
+            continue
+        key = normalize_whitespace(ref.quote).lower()
+        if any(key in prev or prev in key for prev in seen):
+            continue
+        seen.append(key)
+        refs.append(ref)
+        if len(refs) >= _MAX_EVIDENCE_PER_REQUIREMENT:
+            break
+    return refs
+
+
+def _requirement_quotes(
     hits: list[str], features: ResumeFeatures, index: EvidenceIndex
-) -> EvidenceRef | None:
-    """Find a verified resume line, preferring experience/project evidence over skills."""
+) -> list[EvidenceRef]:
+    """Find independent verified resume lines, preferring work content over skills/header."""
+    needles = [normalize_whitespace(needle).lower() for needle in hits]
+    candidates: list[str] = []
     for source_text in (features.evidence_content, features.raw_text):
-        for needle in hits:
-            term = normalize_whitespace(needle).lower()
-            for line in source_text.splitlines():
-                if term in normalize_whitespace(line).lower():
-                    ref = index.find(line[:240])
-                    if ref is not None and index.claim_quote(ref.quote):
-                        return ref
-    return None
+        candidates.extend(
+            line[:240]
+            for line in source_text.splitlines()
+            if any(term in normalize_whitespace(line).lower() for term in needles)
+        )
+    return _independent_quotes(candidates, index, claim=True)
 
 
 def reconcile_semantic_output(
@@ -129,9 +156,24 @@ def reconcile_semantic_output(
     """Verify all LLM evidence quotes against the source and downgrade unsupported claims."""
     by_id: dict[str, LlmRequirement] = {}
     for item in output.requirements:
-        verified_quotes = index.verify(item.evidence_quotes, max_items=3)
+        verified_quotes = index.verify(
+            item.evidence_quotes, max_items=_MAX_EVIDENCE_PER_REQUIREMENT
+        )
+        classification = item.classification
+        if classification == MatchClassification.SEMANTIC:
+            classification = MatchClassification.PARTIAL_SEMANTIC
+        if (
+            classification
+            in (MatchClassification.STRONG_SEMANTIC, MatchClassification.PARTIAL_SEMANTIC)
+            and not verified_quotes
+        ):
+            classification = MatchClassification.NOT_DETECTED
         by_id[item.requirement_id] = item.model_copy(
-            update={"evidence_quotes": [ref.quote for ref in verified_quotes]}
+            update={
+                "classification": classification,
+                "evidence_quotes": [ref.quote for ref in verified_quotes],
+                "evidence_tier": item.evidence_tier if verified_quotes else EvidenceTier.NONE,
+            }
         )
     findings: list[LlmFinding] = []
     for finding in output.findings[:_MAX_FINDINGS]:
@@ -185,44 +227,42 @@ def build_requirement_matches(
     input_quality: float,
 ) -> list[RequirementMatch]:
     """Reconcile deterministic keyword evidence with verified semantic classifications."""
-    resume_features = features
-    evidence_text = resume_features.evidence_content.lower()
-    skills_header_text = (
-        resume_features.skills_content + "\n" + resume_features.header_content
-    ).lower()
     matches: list[RequirementMatch] = []
 
     for requirement in requirements:
-        hits = keyword_hits(requirement.keywords, resume_features.raw_text)
+        hits = keyword_hits(requirement.keywords, features.raw_text)
         llm = reconciled.requirements.get(requirement.requirement_id)
         # Quotes were already verified and claimed during reconciliation; re-anchor only.
         verified_llm: list[EvidenceRef] = []
         if llm:
-            for quote in llm.evidence_quotes[:2]:
-                ref = index.find(quote)
-                if ref is not None:
-                    verified_llm.append(ref)
-        direct_quote = (
-            _requirement_quote(hits, resume_features, index) if hits and not verified_llm else None
-        )
-        evidence = verified_llm or ([direct_quote] if direct_quote else [])
+            verified_llm = _independent_quotes(llm.evidence_quotes, index)
+        direct_quotes = _requirement_quotes(hits, features, index) if hits else []
+        evidence = _independent_quotes([ref.quote for ref in verified_llm + direct_quotes], index)
 
+        semantic_classification = (
+            llm.classification
+            if llm
+            and llm.classification
+            in (
+                MatchClassification.STRONG_SEMANTIC,
+                MatchClassification.PARTIAL_SEMANTIC,
+            )
+            and evidence
+            else None
+        )
         if hits:
             classification = MatchClassification.EXPLICIT
-        elif llm and llm.classification == MatchClassification.SEMANTIC and verified_llm:
-            classification = MatchClassification.SEMANTIC
+        elif semantic_classification is not None:
+            classification = semantic_classification
         else:
             classification = MatchClassification.NOT_DETECTED
 
-        demonstrated = any(
-            normalize_whitespace(ref.quote).lower() in evidence_text for ref in evidence
-        ) or any(normalize_whitespace(hit).lower() in evidence_text for hit in hits)
-        mention_only = bool(
-            hits
-            and not demonstrated
-            and any(normalize_whitespace(hit).lower() in skills_header_text for hit in hits)
+        tier = resolve_evidence_tier(
+            [ref.quote for ref in evidence],
+            llm_tier=llm.evidence_tier if llm else None,
         )
-        if classification != MatchClassification.NOT_DETECTED and mention_only:
+        demonstrated = tier in (EvidenceTier.DEMONSTRATED, EvidenceTier.SPECIFIC_LIMITED)
+        if classification != MatchClassification.NOT_DETECTED and tier == EvidenceTier.MENTION_ONLY:
             gap_type = GapType.MISSING_EVIDENCE
         else:
             gap_type = _gap_type(
@@ -236,8 +276,8 @@ def build_requirement_matches(
             rationale = llm.rationale.strip()[:400]
         elif classification == MatchClassification.EXPLICIT:
             rationale = f"Exact term(s) found in the resume: {', '.join(hits[:4])}." + (
-                " Evidence appears only in skills/header, not in described work."
-                if mention_only
+                " Evidence is mention-only without a description of applied work."
+                if tier == EvidenceTier.MENTION_ONLY
                 else ""
             )
         elif llm and llm.classification == MatchClassification.NOT_DETECTED:
@@ -245,11 +285,7 @@ def build_requirement_matches(
         else:
             rationale = "No exact keyword or verified semantic evidence found in the resume text."
 
-        rule_id = (
-            _RECONCILED_RULE
-            if llm and classification == MatchClassification.SEMANTIC
-            else _DETERMINISTIC_RULE
-        )
+        rule_id = _RECONCILED_RULE if semantic_classification is not None else _DETERMINISTIC_RULE
         matches.append(
             RequirementMatch(
                 requirement_id=requirement.requirement_id,
@@ -257,10 +293,12 @@ def build_requirement_matches(
                 requirement_type=requirement.requirement_type,
                 classification=classification,
                 gap_type=gap_type,
+                evidence_tier=tier,
                 confidence=compute_requirement_confidence(
                     classification,
                     verified_evidence=bool(evidence),
                     input_quality=input_quality,
+                    independent_evidence=len(evidence),
                 ),
                 keyword_hits=hits,
                 evidence=evidence,

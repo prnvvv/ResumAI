@@ -7,7 +7,7 @@ from typing import Any
 from app.core.config import Settings
 from app.schemas.analysis_schema import DimensionName
 
-DETERMINISTIC_VERSION = "1.0.2"
+DETERMINISTIC_VERSION = "2.0.0"
 
 # Single source of truth for default rubric weights (sum to 100 per dimension).
 # Override via EVALUATION_WEIGHTS_JSON; scoring renormalizes applicable criteria.
@@ -71,8 +71,9 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
             label="Clarity",
             rule_id="RQ-CLARITY-1",
             description=(
-                "Readability proxies from extracted text: average line/bullet length, absence of "
-                "excessive jargon or run-on blocks, and verified semantic clarity findings."
+                "Readability proxy from extracted text: starts at a neutral 100 and applies "
+                "bounded penalties for long lines and long average line length. Verified semantic "
+                "clarity findings may apply documented adjustments during reconciliation."
             ),
             semantic_dependency=True,
         ),
@@ -88,11 +89,12 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
         ),
         "presentation": CriterionDefinition(
             key="presentation",
-            label="Presentation",
+            label="Presentation (text-observable structure)",
             rule_id="RQ-PRESENT-1",
             description=(
-                "Consistency of bullet markers, heading grouping, and table formatting observable "
-                "in the normalized extraction. Does not assess visual layout (not available)."
+                "Text-observable structural proxy: bullet marker consistency and heading grouping "
+                "in the normalized extraction. Uses a neutral section signal when extraction "
+                "collapses headings. Does not assess visual layout or design (not available)."
             ),
         ),
     },
@@ -117,11 +119,13 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
         ),
         "machine_readable_structure": CriterionDefinition(
             key="machine_readable_structure",
-            label="Machine-readable structure",
+            label="Structural signal recognition",
             rule_id="ATS-STRUCT-1",
             description=(
-                "Presence of parseable bullets, date ranges, contact cues, and simple table shapes. "
-                "Uses bullet/date signals disjoint from quality impact scoring."
+                "Recognizes parseable text cues (bullets, date ranges, contact cues) in the "
+                "extracted text. Presence of these cues does not establish that any specific "
+                "vendor ATS can interpret the original document; uses signals disjoint from "
+                "quality impact scoring."
             ),
         ),
         "text_hygiene": CriterionDefinition(
@@ -140,10 +144,10 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
             label="Requirement coverage",
             rule_id="JC-COVERAGE-1",
             description=(
-                "Weighted coverage of decomposed JD requirements (required > preferred). "
-                "Explicit matches count fully, semantic matches count partially, and not-detected "
-                "counts zero. Inapplicable when no job description is supplied (missing data is "
-                "excluded from weights, not scored zero)."
+                "Weighted coverage of decomposed JD requirements (required 2x, preferred 1x). "
+                "Explicit=1.0, strong_semantic=0.85, partial_semantic=0.60, not_detected=0; "
+                "low-confidence semantic matches are capped deterministically. Required and "
+                "preferred coverage are also reported separately. Inapplicable without a JD."
             ),
             semantic_dependency=True,
         ),
@@ -152,9 +156,10 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
             label="Evidence strength",
             rule_id="JC-EVIDENCE-1",
             description=(
-                "Whether matched requirements are demonstrated in Experience/Projects/Internships "
-                "content rather than merely listed under Skills/Header. Mention-only evidence is "
-                "capped so listing a skill does not equal demonstrating it."
+                "Content-based evidence tiers from verified quotes, independent of section label: "
+                "demonstrated concrete work (1.0), specific limited description (0.7), "
+                "mention-only (0.3), or none (0). Multiple independent quotes raise confidence, "
+                "not extra coverage credit; no arbitrary hard cap."
             ),
             semantic_dependency=True,
         ),

@@ -50,8 +50,8 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_timeout_seconds: float = 20.0
     groq_max_retries: int = 2
-    analysis_rubric_version: str = "1.0.0"
-    analysis_prompt_version: str = "1.0.0"
+    analysis_rubric_version: str = "1.1.0"
+    analysis_prompt_version: str = "2.0.0"
     analysis_cache_enabled: bool = True
     max_evaluation_input_chars: int = 120_000
     evaluation_weights_json: str | None = None

@@ -21,7 +21,9 @@ class DimensionStatus(StrEnum):
 
 class MatchClassification(StrEnum):
     EXPLICIT = "explicit"
-    SEMANTIC = "semantic"
+    STRONG_SEMANTIC = "strong_semantic"
+    PARTIAL_SEMANTIC = "partial_semantic"
+    SEMANTIC = "semantic"  # Legacy v1 value; normalized to partial_semantic.
     NOT_DETECTED = "not_detected"
 
 
@@ -35,6 +37,15 @@ class GapType(StrEnum):
 class RequirementType(StrEnum):
     REQUIRED = "required"
     PREFERRED = "preferred"
+
+
+class EvidenceTier(StrEnum):
+    """Content-based evidence strength, independent of the section label."""
+
+    DEMONSTRATED = "demonstrated"
+    SPECIFIC_LIMITED = "specific_limited"
+    MENTION_ONLY = "mention_only"
+    NONE = "none"
 
 
 class RecommendationSeverity(StrEnum):
@@ -116,6 +127,7 @@ class RequirementMatch(BaseModel):
     requirement_type: RequirementType
     classification: MatchClassification
     gap_type: GapType = GapType.NONE
+    evidence_tier: EvidenceTier = EvidenceTier.NONE
     confidence: float = Field(ge=0.0, le=1.0)
     keyword_hits: list[str] = Field(default_factory=list)
     evidence: list[EvidenceRef] = Field(default_factory=list)
@@ -137,6 +149,36 @@ class Recommendation(BaseModel):
     requires_user_confirmation: bool = True
 
 
+class EvaluationCoverage(BaseModel):
+    """Applicable criteria and weight share supporting a dimension score.
+
+    Kept separate from the score and confidence: renormalization does not penalize
+    missing inputs, but the amount of evidence actually evaluated must be visible.
+    """
+
+    applicable_criteria: int = 0
+    total_criteria: int = 0
+    weight_percent: float = Field(default=0.0, ge=0.0, le=100.0)
+
+
+class CoverageBucket(BaseModel):
+    """Classification counts and coverage for one requirement importance tier."""
+
+    total: int = 0
+    explicit: int = 0
+    strong_semantic: int = 0
+    partial_semantic: int = 0
+    not_detected: int = 0
+    coverage_percent: float | None = Field(default=None, ge=0.0, le=100.0)
+
+
+class RequirementCoverageBreakdown(BaseModel):
+    """Separate required and preferred coverage so preferred items cannot dominate unnoticed."""
+
+    required: CoverageBucket = Field(default_factory=CoverageBucket)
+    preferred: CoverageBucket = Field(default_factory=CoverageBucket)
+
+
 class DimensionResult(BaseModel):
     """One independent evaluation dimension; score is None when not evaluated."""
 
@@ -144,6 +186,8 @@ class DimensionResult(BaseModel):
     status: DimensionStatus
     score: float | None = Field(default=None, ge=0.0, le=100.0)
     confidence: float = Field(ge=0.0, le=1.0)
+    evaluation_coverage: EvaluationCoverage = Field(default_factory=EvaluationCoverage)
+    requirement_coverage_breakdown: RequirementCoverageBreakdown | None = None
     criteria: list[CriterionScore] = Field(default_factory=list)
     requirements: list[RequirementMatch] = Field(default_factory=list)
     strengths: list[str] = Field(default_factory=list)
@@ -155,7 +199,7 @@ class EvaluationVersions(BaseModel):
     rubric_version: str
     prompt_version: str
     model: str | None = None
-    deterministic_version: str = "1.0.2"
+    deterministic_version: str = "2.0.0"
 
 
 class UsageInfo(BaseModel):
@@ -178,6 +222,7 @@ class EvaluationReport(BaseModel):
     summary: str
     disclaimers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    cacheable: bool = True
     versions: EvaluationVersions
     usage: UsageInfo = Field(default_factory=UsageInfo)
     input_context: EvaluationContext = Field(default_factory=EvaluationContext)
@@ -217,6 +262,7 @@ class LlmRequirement(BaseModel):
     requirement_id: str
     classification: MatchClassification
     evidence_quotes: list[str] = Field(default_factory=list)
+    evidence_tier: EvidenceTier | None = None
     rationale: str = ""
 
 

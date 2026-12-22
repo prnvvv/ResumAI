@@ -156,6 +156,7 @@ def evaluate_document(
         rubric_version=report.versions.rubric_version,
         prompt_version=report.versions.prompt_version,
         model=report.versions.model,
+        cacheable=report.cacheable,
         created_at=report.created_at,
     )
     try:

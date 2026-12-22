@@ -5,6 +5,7 @@ from app.schemas.analysis_schema import (
     CriterionScore,
     DimensionResult,
     DimensionStatus,
+    EvaluationCoverage,
     MatchClassification,
     Recommendation,
 )
@@ -47,7 +48,22 @@ def compute_criteria_scores(
     updated = [item.model_copy(update={"points": updates.get(item.key, 0.0)}) for item in criteria]
     if total_weight <= 0 or not applicable:
         return updated, None
-    return updated, round(sum(updates.values()), 1)
+    # Whole-number dimension score avoids false precision from proxy-based weights.
+    return updated, float(round(sum(updates.values())))
+
+
+def compute_evaluation_coverage(
+    criteria: list[CriterionScore], weights: dict[str, float]
+) -> EvaluationCoverage:
+    """Report applicable criteria and applicable weight share (never folded into score)."""
+    applicable = [item for item in criteria if item.applicable and item.score is not None]
+    total_weight = sum(weights.values())
+    applied_weight = sum(weights.get(item.key, 0.0) for item in applicable)
+    return EvaluationCoverage(
+        applicable_criteria=len(applicable),
+        total_criteria=len(criteria),
+        weight_percent=round(applied_weight / total_weight * 100.0, 1) if total_weight > 0 else 0.0,
+    )
 
 
 def input_quality_score(warnings: list[str], text_length: int) -> float:
@@ -95,18 +111,33 @@ def compute_requirement_confidence(
     *,
     verified_evidence: bool,
     input_quality: float,
+    independent_evidence: int = 1,
 ) -> float:
-    """Confidence in a requirement classification (not in the candidate's skill)."""
+    """Confidence in a requirement classification (not in the candidate's skill).
+
+    Multiple independent, non-overlapping quotes raise confidence only; they never
+    increase requirement coverage credit.
+    """
     if classification == MatchClassification.EXPLICIT and verified_evidence:
         base = 0.95
-    elif classification == MatchClassification.SEMANTIC and verified_evidence:
-        base = 0.75
+    elif classification == MatchClassification.STRONG_SEMANTIC and verified_evidence:
+        base = 0.80
+    elif (
+        classification
+        in (
+            MatchClassification.PARTIAL_SEMANTIC,
+            MatchClassification.SEMANTIC,
+        )
+        and verified_evidence
+    ):
+        base = 0.70
     elif classification == MatchClassification.NOT_DETECTED:
         base = 0.85 if input_quality >= 0.7 else 0.55
     else:
         base = 0.35
     adjustment = min(1.0, input_quality / 0.8)
-    return round(clamp(base * adjustment, 0.1, 0.98), 2)
+    multi_evidence_bonus = min(max(independent_evidence - 1, 0), 2) * 0.03
+    return round(clamp(base * adjustment + multi_evidence_bonus, 0.1, 0.98), 2)
 
 
 def finalize_dimension(
@@ -120,6 +151,7 @@ def finalize_dimension(
 ) -> DimensionResult:
     """Compute final dimension score, confidence and status from criteria."""
     criteria, score = compute_criteria_scores(dimension.criteria, weights)
+    coverage = compute_evaluation_coverage(criteria, weights)
     confidence = compute_dimension_confidence(
         criteria,
         input_quality,
@@ -136,6 +168,7 @@ def finalize_dimension(
         update={
             "criteria": criteria,
             "score": score,
+            "evaluation_coverage": coverage,
             "confidence": confidence,
             "status": status,
             "notes": list(notes or []),

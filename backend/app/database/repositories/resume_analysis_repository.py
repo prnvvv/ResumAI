@@ -16,12 +16,13 @@ class ResumeAnalysisRepository:
         return self._session.get(ResumeAnalysis, analysis_id)
 
     def find_cached(self, *, document_id: str, input_hash: str) -> ResumeAnalysis | None:
-        """Return the newest matching evaluation for the exact same inputs."""
+        """Return the newest complete (non-degraded) evaluation for the exact same inputs."""
         return self._session.scalars(
             select(ResumeAnalysis)
             .where(
                 ResumeAnalysis.document_id == document_id,
                 ResumeAnalysis.input_hash == input_hash,
+                ResumeAnalysis.cacheable.is_(True),
             )
             .order_by(ResumeAnalysis.created_at.desc())
             .limit(1)

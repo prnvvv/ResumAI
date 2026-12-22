@@ -83,7 +83,7 @@ def _summary(
         if dimension.score is None:
             parts.append(f"{label}: not evaluated (insufficient input)")
         else:
-            parts.append(f"{label}: {dimension.score:.1f}/100")
+            parts.append(f"{label}: {dimension.score:.0f}/100")
     summary = "Independent evaluations — " + "; ".join(parts) + "."
     if not job_evaluated:
         summary += no_job_note
@@ -239,6 +239,7 @@ def build_evaluation_report(
         ),
         disclaimers=list(_DISCLAIMERS),
         warnings=warnings,
+        cacheable=assessment.semantic_valid,
         versions=EvaluationVersions(
             rubric_version=rubric.version,
             prompt_version=settings.analysis_prompt_version,

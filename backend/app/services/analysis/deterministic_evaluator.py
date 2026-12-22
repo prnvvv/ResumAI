@@ -268,7 +268,7 @@ def _criterion(
         label=definition.label,
         rule_id=definition.rule_id,
         weight=rubric.weights[dimension][key],
-        score=None if score is None else round(clamp(score), 1),
+        score=None if score is None else float(round(clamp(score))),
         points=0.0,
         applicable=applicable,
         measurement=measurement,
@@ -390,9 +390,10 @@ def _score_clarity(
             measurement="insufficient extracted text for readability proxies",
             explanation="Readability is not evaluated when fewer than 100 characters are available.",
         )
-    line_score = (1.0 - features.long_line_ratio) * 70.0
-    length_penalty = max(0.0, (features.avg_line_length - 110.0) / 110.0) * 30.0
-    score = clamp(line_score - length_penalty)
+    # Start from a neutral 100 and penalize only observed long-line / length signals.
+    long_line_penalty = features.long_line_ratio * 80.0
+    length_penalty = max(0.0, (features.avg_line_length - 110.0) / 110.0) * 60.0
+    score = clamp(100.0 - long_line_penalty - length_penalty)
     longest = max(features.lines, key=len, default="")
     evidence = _first_verified(index, [longest[:_SNIPPET_LENGTH]]) if len(longest) > 180 else []
     return _criterion(
@@ -406,8 +407,8 @@ def _score_clarity(
             f"{round(features.long_line_ratio * 100, 1)}% lines over 180 chars"
         ),
         explanation=(
-            "Readability proxy from normalized line and bullet lengths; verified semantic "
-            "clarity findings may apply documented adjustments during reconciliation."
+            "Text readability proxy: starts at 100 and deducts for long lines and long "
+            "average line length; short lines alone are not treated as clearer."
         ),
         evidence=evidence,
     )
@@ -461,10 +462,13 @@ def _score_presentation(
         )
     markers = features.bullet_markers
     dominant_ratio = (
-        max(markers.count(marker) for marker in set(markers)) / len(markers) if markers else 0.5
+        max(markers.count(marker) for marker in set(markers)) / len(markers) if markers else 1.0
     )
-    section_signal = min(len(features.section_order) / 4.0, 1.0)
-    score = clamp(dominant_ratio * 50.0 + section_signal * 50.0)
+    # A collapsed extraction gives no evidence about heading grouping; stay neutral.
+    section_signal = (
+        0.5 if len(features.section_order) < 2 else min(len(features.section_order) / 4.0, 1.0)
+    )
+    score = clamp(dominant_ratio * 70.0 + section_signal * 30.0)
     evidence = _first_verified(index, features.bullets[:2])
     return _criterion(
         rubric,
@@ -477,8 +481,9 @@ def _score_presentation(
             f"{len(features.section_order)} sections, {features.table_count} tables"
         ),
         explanation=(
-            "Assesses bullet marker consistency and heading grouping observable in the "
-            "normalized extraction; visual layout is not available."
+            "Text-observable structural proxy: bullet marker consistency (70%) and heading "
+            "grouping (30%, neutral when fewer than two headings are recognized). Visual "
+            "layout and design are not assessed."
         ),
         evidence=evidence,
     )
@@ -576,8 +581,9 @@ def _score_machine_structure(
             f"{len(set(features.contact_cues))} distinct contact cues"
         ),
         explanation=(
-            "Checks parseable structural cues (bullets, date ranges, contact cues). "
-            "Counts structural presence only; bullet content is not reused from impact scoring."
+            "Recognizes parseable text cues (bullets, date ranges, contact cues). Presence "
+            "of these cues does not establish that a vendor ATS can interpret the original "
+            "document; bullet content is not reused from impact scoring."
         ),
         evidence=evidence,
     )
@@ -696,6 +702,15 @@ def evaluate_deterministic(
         notes=[
             "Text-based ATS parseability simulation from the existing extraction; "
             "not a score from any specific vendor ATS."
-        ],
+        ]
+        + (
+            [
+                "Upstream extraction recognized fewer than two section headings; section "
+                "recognition and heading-based signals reflect the extracted text and may "
+                "under-report content present in the original document."
+            ]
+            if len(features.section_order) < 2
+            else []
+        ),
     )
     return features, quality, ats, input_quality

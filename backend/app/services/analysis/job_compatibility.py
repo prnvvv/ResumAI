@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 from app.schemas.analysis_schema import (
+    CoverageBucket,
     CriterionScore,
     DimensionName,
     DimensionResult,
     DimensionStatus,
     EvaluationContext,
     EvidenceRef,
+    EvidenceTier,
     MatchClassification,
+    RequirementCoverageBreakdown,
     RequirementMatch,
+    RequirementType,
 )
 from app.services.analysis.deterministic_evaluator import ResumeFeatures
 from app.services.analysis.evidence import EvidenceIndex, keyword_hits, normalize_whitespace
+from app.services.analysis.evidence_tiers import tier_credit
 from app.services.analysis.requirements import (
     Requirement,
     detect_seniority,
@@ -23,9 +28,14 @@ from app.services.analysis.semantic_evaluator import requirement_weight
 
 _CLASSIFICATION_VALUE = {
     MatchClassification.EXPLICIT: 1.0,
-    MatchClassification.SEMANTIC: 0.55,
+    MatchClassification.STRONG_SEMANTIC: 0.85,
+    MatchClassification.PARTIAL_SEMANTIC: 0.60,
+    MatchClassification.SEMANTIC: 0.60,  # Legacy v1 classification.
     MatchClassification.NOT_DETECTED: 0.0,
 }
+# Low-confidence semantic classifications must not receive full semantic credit.
+_LOW_CONFIDENCE_CAP = 0.60
+_VERY_LOW_CONFIDENCE_CAP = 0.30
 _LEVEL_YEARS = {
     "student": 0.0,
     "fresher": 0.0,
@@ -57,7 +67,7 @@ def _criterion(
         label=definition.label,
         rule_id=definition.rule_id,
         weight=rubric.weights[DimensionName.JOB_COMPATIBILITY][key],
-        score=None if score is None else round(clamp(score), 1),
+        score=None if score is None else float(round(clamp(score))),
         points=0.0,
         applicable=applicable,
         measurement=measurement,
@@ -66,13 +76,64 @@ def _criterion(
     )
 
 
-def _demonstrated_in_work(match: RequirementMatch, features: ResumeFeatures) -> bool:
-    work_text = normalize_whitespace(features.evidence_content).lower()
-    for ref in match.evidence:
-        quote = normalize_whitespace(ref.quote).lower()
-        if quote in work_text:
-            return True
-    return any(normalize_whitespace(hit).lower() in work_text for hit in match.keyword_hits)
+def _effective_credit(match: RequirementMatch) -> float:
+    """Classification credit with a deterministic cap for low-confidence semantic matches."""
+    credit = _CLASSIFICATION_VALUE[match.classification]
+    if match.classification in (
+        MatchClassification.STRONG_SEMANTIC,
+        MatchClassification.PARTIAL_SEMANTIC,
+        MatchClassification.SEMANTIC,
+    ):
+        if match.confidence < 0.6:
+            credit = min(credit, _LOW_CONFIDENCE_CAP)
+        if match.confidence < 0.45:
+            credit = min(credit, _VERY_LOW_CONFIDENCE_CAP)
+    return credit
+
+
+def _classify_counts(matches: list[RequirementMatch]) -> dict[str, int]:
+    return {
+        "explicit": sum(
+            1 for item in matches if item.classification == MatchClassification.EXPLICIT
+        ),
+        "strong_semantic": sum(
+            1 for item in matches if item.classification == MatchClassification.STRONG_SEMANTIC
+        ),
+        "partial_semantic": sum(
+            1
+            for item in matches
+            if item.classification
+            in (MatchClassification.PARTIAL_SEMANTIC, MatchClassification.SEMANTIC)
+        ),
+        "not_detected": sum(
+            1 for item in matches if item.classification == MatchClassification.NOT_DETECTED
+        ),
+    }
+
+
+def _bucket(matches: list[RequirementMatch]) -> CoverageBucket:
+    counts = _classify_counts(matches)
+    return CoverageBucket(
+        total=len(matches),
+        **counts,
+        coverage_percent=(
+            round(sum(_effective_credit(item) for item in matches) / len(matches) * 100.0, 1)
+            if matches
+            else None
+        ),
+    )
+
+
+def requirement_coverage_breakdown(matches: list[RequirementMatch]) -> RequirementCoverageBreakdown:
+    """Report required and preferred coverage separately alongside the combined score."""
+    return RequirementCoverageBreakdown(
+        required=_bucket(
+            [item for item in matches if item.requirement_type == RequirementType.REQUIRED]
+        ),
+        preferred=_bucket(
+            [item for item in matches if item.requirement_type == RequirementType.PREFERRED]
+        ),
+    )
 
 
 def _score_requirement_coverage(matches: list[RequirementMatch], rubric: Rubric) -> CriterionScore:
@@ -87,36 +148,31 @@ def _score_requirement_coverage(matches: list[RequirementMatch], rubric: Rubric)
         )
     weights = [requirement_weight(item.requirement_type) for item in matches]
     achieved = sum(
-        weight * _CLASSIFICATION_VALUE[item.classification]
-        for item, weight in zip(matches, weights, strict=True)
+        weight * _effective_credit(item) for item, weight in zip(matches, weights, strict=True)
     )
     total = sum(weights)
     score = normalize_value(achieved / total) if total > 0 else 0.0
-    explicit = sum(1 for item in matches if item.classification == MatchClassification.EXPLICIT)
-    semantic = sum(1 for item in matches if item.classification == MatchClassification.SEMANTIC)
-    not_detected = sum(
-        1 for item in matches if item.classification == MatchClassification.NOT_DETECTED
-    )
+    counts = _classify_counts(matches)
     return _criterion(
         rubric,
         "requirement_coverage",
         score=score,
         applicable=True,
         measurement=(
-            f"{explicit} explicit, {semantic} semantic, {not_detected} not detected "
+            f"{counts['explicit']} explicit, {counts['strong_semantic']} strong semantic, "
+            f"{counts['partial_semantic']} partial semantic, {counts['not_detected']} not detected "
             f"across {len(matches)} requirements"
         ),
         explanation=(
-            "Required requirements weigh 2x preferred. Explicit matches count fully, "
-            "semantic matches count 0.55, and not-detected counts zero. 'Not detected' "
-            "means no evidence in the document, not that the candidate lacks the skill."
+            "Required requirements weigh 2x preferred. Credits: explicit 1.0, strong_semantic "
+            "0.85, partial_semantic 0.60, not_detected 0. Low-confidence semantic matches are "
+            "capped deterministically. 'Not detected' means no evidence in the document, not "
+            "that the candidate lacks the skill."
         ),
     )
 
 
-def _score_evidence_strength(
-    matches: list[RequirementMatch], features: ResumeFeatures, rubric: Rubric
-) -> CriterionScore:
+def _score_evidence_strength(matches: list[RequirementMatch], rubric: Rubric) -> CriterionScore:
     matched = [item for item in matches if item.classification != MatchClassification.NOT_DETECTED]
     if not matched:
         return _criterion(
@@ -128,19 +184,21 @@ def _score_evidence_strength(
             explanation="Evidence strength is inapplicable when no requirements were matched.",
         )
     weights = [requirement_weight(item.requirement_type) for item in matched]
-    demonstrated = [_demonstrated_in_work(item, features) for item in matched]
-    weighted = sum(
-        weight * (1.0 if shown else 0.3)
-        for weight, shown in zip(weights, demonstrated, strict=True)
-    )
+    credits = [tier_credit(item.evidence_tier) for item in matched]
+    weighted = sum(weight * credit for weight, credit in zip(weights, credits, strict=True))
     total = sum(weights)
     score = weighted / total * 100.0 if total > 0 else 0.0
-    mention_only_ratio = sum(1 for shown in demonstrated if not shown) / len(demonstrated)
-    if mention_only_ratio > 0.5:
-        score = min(score, 60.0)
+    tiers = {
+        tier: sum(1 for item in matched if item.evidence_tier == tier)
+        for tier in (
+            EvidenceTier.DEMONSTRATED,
+            EvidenceTier.SPECIFIC_LIMITED,
+            EvidenceTier.MENTION_ONLY,
+        )
+    }
     evidence: list[EvidenceRef] = []
-    for match, shown in zip(matched, demonstrated, strict=True):
-        if shown and match.evidence:
+    for match in sorted(matched, key=lambda item: -tier_credit(item.evidence_tier)):
+        if match.evidence:
             evidence.append(match.evidence[0])
             if len(evidence) >= 3:
                 break
@@ -150,12 +208,14 @@ def _score_evidence_strength(
         score=score,
         applicable=True,
         measurement=(
-            f"{sum(demonstrated)}/{len(matched)} matched requirements demonstrated in "
-            "experience/projects/research"
+            f"{tiers[EvidenceTier.DEMONSTRATED]} demonstrated, "
+            f"{tiers[EvidenceTier.SPECIFIC_LIMITED]} specific limited, "
+            f"{tiers[EvidenceTier.MENTION_ONLY]} mention-only matched requirements"
         ),
         explanation=(
-            "Evidence found only in Skills/Header is mention-only (0.3 credit); "
-            "when most matches are mention-only, this criterion is capped at 60."
+            "Content-based evidence tiers from verified quotes, independent of section label: "
+            "demonstrated 1.0, specific limited 0.7, mention-only 0.3, none 0. Multiple "
+            "independent quotes raise confidence only; no arbitrary hard cap."
         ),
         evidence=evidence,
     )
@@ -298,15 +358,16 @@ def evaluate_job_compatibility(
     """Score Job Compatibility from reconciled matches and deterministic residual signals."""
     criteria = [
         _score_requirement_coverage(matches, rubric),
-        _score_evidence_strength(matches, features, rubric),
+        _score_evidence_strength(matches, rubric),
         _score_keyword_alignment(jd_keywords, matches, features, rubric, index),
         _score_seniority_alignment(context, job_description, features, rubric),
     ]
     strengths = [
         f"{match.requirement_id}: {match.text[:140]}"
         for match in matches
-        if match.classification == MatchClassification.EXPLICIT
-        and _demonstrated_in_work(match, features)
+        if match.classification
+        in (MatchClassification.EXPLICIT, MatchClassification.STRONG_SEMANTIC)
+        and match.evidence_tier in (EvidenceTier.DEMONSTRATED, EvidenceTier.SPECIFIC_LIMITED)
     ][:5]
     notes = [
         "'not_detected' means no evidence was found in the supplied resume text; "
@@ -327,6 +388,7 @@ def evaluate_job_compatibility(
             confidence=0.0,
             criteria=criteria,
             requirements=matches,
+            requirement_coverage_breakdown=requirement_coverage_breakdown(matches),
             strengths=strengths,
         ),
         rubric.weights[DimensionName.JOB_COMPATIBILITY],

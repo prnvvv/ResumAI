@@ -109,8 +109,8 @@ def _deterministic_criterion_recommendations(
                 )
             )
         elif criterion.key == "clarity":
-            # 70 is the rubric baseline when no long lines are present; do not suggest
-            # shortening lines that are already within the readability bounds.
+            # Clean text scores 100 on the clarity proxy; only advise on long lines when
+            # the measured readability signals actually trigger a penalty.
             if features.long_line_ratio <= 0 and features.avg_line_length <= 110.0:
                 continue
             results.append(
