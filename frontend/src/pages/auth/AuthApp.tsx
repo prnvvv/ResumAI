@@ -23,7 +23,7 @@ export default function AuthApp() {
 
   useEffect(() => {
     if (pathname === "/auth" || pathname === "/auth/") {
-      navigate(AUTH_PATHS.login, { replace: true })
+      navigate(AUTH_PATHS.signup, { replace: true })
     }
   }, [pathname])
 
