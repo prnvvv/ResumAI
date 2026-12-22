@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.core.config import Settings
-from app.schemas.analysis_schema import DimensionName, EvidenceRef, EvaluationRequest
+from app.schemas.analysis_schema import DimensionName, EvaluationRequest
 from app.services.analysis.deterministic_evaluator import (
     evaluate_deterministic,
     extract_features,
@@ -35,9 +35,7 @@ def test_default_weights_sum_to_100_and_criteria_documented() -> None:
 
 
 def test_weight_override_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(
-        "EVALUATION_WEIGHTS_JSON", '{"resume_quality": {"impact": 40}}'
-    )
+    monkeypatch.setenv("EVALUATION_WEIGHTS_JSON", '{"resume_quality": {"impact": 40}}')
     rubric = load_rubric(Settings())
     assert rubric.weights[DimensionName.RESUME_QUALITY]["impact"] == 40.0
     assert rubric.weights[DimensionName.RESUME_QUALITY]["completeness"] == 25.0
@@ -64,7 +62,7 @@ def test_features_and_disjoint_quantified_action_bullets() -> None:
 def test_deterministic_quality_and_ats_exact_scores() -> None:
     rubric = load_rubric(Settings(_env_file=None))
     payload = make_payload()
-    features, quality, ats, input_quality = evaluate_deterministic(payload, rubric)
+    _features, quality, ats, input_quality = evaluate_deterministic(payload, rubric)
 
     assert input_quality == 1.0
     assert quality.dimension == DimensionName.RESUME_QUALITY
@@ -202,9 +200,7 @@ def test_no_major_changes_requires_strong_dimensions_and_no_high_recommendations
     assert no_major_changes_needed([strong], [rec]) is True
     high = rec.model_copy(update={"severity": RecommendationSeverity.HIGH})
     assert no_major_changes_needed([strong], [high]) is False
-    assert no_major_changes_needed(
-        [strong.model_copy(update={"score": 80.0})], [rec]
-    ) is False
+    assert no_major_changes_needed([strong.model_copy(update={"score": 80.0})], [rec]) is False
 
 
 def test_evaluation_request_rejects_unknown_fields_and_strips_blanks() -> None:
