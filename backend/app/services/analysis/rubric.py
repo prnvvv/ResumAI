@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.config import Settings
@@ -184,7 +184,9 @@ CRITERIA_DEFINITIONS: dict[DimensionName, dict[str, CriterionDefinition]] = {
 class Rubric:
     version: str
     weights: dict[DimensionName, dict[str, float]]
-    definitions: dict[DimensionName, dict[str, CriterionDefinition]] = CRITERIA_DEFINITIONS
+    definitions: dict[DimensionName, dict[str, CriterionDefinition]] = field(
+        default_factory=lambda: CRITERIA_DEFINITIONS
+    )
 
     def criteria(self, dimension: DimensionName) -> list[CriterionDefinition]:
         definitions = self.definitions[dimension]
