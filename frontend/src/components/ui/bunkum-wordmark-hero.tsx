@@ -215,7 +215,7 @@ const roll = (text: string) => (
   <span className="bkm-roll" aria-hidden="true" style={{ "--n": text.length } as CSSProperties}>
     {text.split("").map((ch, i) => (
       <span key={i} style={{ "--i": i } as CSSProperties}>
-        {ch === " " ? " " : ch}
+        {ch === " " ? "\u00A0" : ch}
       </span>
     ))}
   </span>
