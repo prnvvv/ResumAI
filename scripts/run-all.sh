@@ -6,6 +6,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_PID=""
 FRONTEND_PID=""
 
+# Ensure the repository-root .venv before booting either service.
+"$ROOT_DIR/scripts/ensure-venv.sh" --quiet >/dev/null
+
 kill_tree() {
   local pid="$1"
   local winpid=""
