@@ -13,7 +13,8 @@ if [ ! -d "$BACKEND_DIR" ]; then
   exit 1
 fi
 
-PYTHON="$("$SCRIPT_DIR/ensure-venv.sh")"
+# Ensure the repository-root .venv before booting uvicorn.
+PYTHON="$("$SCRIPT_DIR/ensure-venv.sh" --quiet)"
 if [ ! -f "$BACKEND_DIR/.env" ]; then
   echo "[backend] note: backend/.env not found; using defaults (copy backend/.env.example to customize)." >&2
 fi
