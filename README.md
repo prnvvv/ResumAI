@@ -6,7 +6,9 @@ AI-powered resume intelligence and builder platform for analyzing, evaluating, o
 
 ResumAI combines resume parsing, ATS-compatibility analysis, job-description matching, and actionable recommendations. It supports guest-first analysis (no account required) and authenticated workspaces for saved history, professional profiles, and resume version management.
 
-> **Status:** Early scaffold. This repository currently contains product/engineering guidelines (`AGENTS.md`) and repository essentials; application source code is being built incrementally.
+> **Status:** Early product. The repository currently contains the guest-first landing/auth pages, the
+> resume upload frontend, and the FastAPI resume ingestion backend (PDF/DOCX validation, private
+> storage, deterministic extraction, guest sessions, and authenticated history).
 
 ## Key Features (Planned / In Scope)
 
@@ -53,19 +55,18 @@ Based on the project specification in `AGENTS.md` (no application code is commit
 │       └── ci.yml          # CI: Frontend CI, Backend CI, Schema Validation
 ├── .gitignore
 ├── AGENTS.md               # Product/engineering rules and data model spec
-└── README.md
-```
-
-**Expected structure as the app is implemented (assumed by CI):**
-
-```text
-.
+├── README.md
+├── requirements.txt        # Pinned backend runtime dependencies for root .venv
+├── scripts/
+│   ├── ensure-venv.sh      # Create root .venv and sync requirements.txt
+│   ├── run-backend.sh      # FastAPI (uvicorn) on http://127.0.0.1:8000
+│   ├── run-frontend.sh     # Vite dev server on http://localhost:5173
+│   └── run-all.sh          # Run both together and stop both on exit
 ├── frontend/               # TypeScript frontend (package.json, src/, tests/)
-├── backend/                # Python backend (pyproject.toml, app/src, tests/)
-│   ├── alembic/            # Database migrations
-│   ├── alembic.ini
-│   └── app/                # API, models, schemas, services
-└── ...
+└── backend/                # Python backend (pyproject.toml, app/, tests/)
+    ├── alembic/            # Database migrations
+    ├── alembic.ini
+    └── app/                # API, models, schemas, services
 ```
 
 ## Prerequisites
@@ -117,23 +118,49 @@ cp frontend/.env.example frontend/.env
 
 Use only the variables required by the actual implementation; keep `.env.example` placeholders non-sensitive.
 
-### 3. Backend (when `backend/` exists)
+### 3. Run backend and frontend (scripts)
+
+`requirements.txt` at the repository root pins the backend runtime dependencies. The scripts
+create a root `.venv` automatically when it is missing and reinstall dependencies whenever
+`requirements.txt` changes. `frontend/node_modules` is installed on first run if missing.
+
+```bash
+# Both services together; Ctrl-C stops both
+./scripts/run-all.sh
+
+# Or run them separately
+./scripts/run-backend.sh    # http://127.0.0.1:8000 (docs at /docs)
+./scripts/run-frontend.sh   # http://localhost:5173
+```
+
+To create or refresh the virtualenv without starting the backend:
+
+```bash
+./scripts/ensure-venv.sh
+```
+
+Optional overrides: `BACKEND_HOST` and `BACKEND_PORT` for `run-backend.sh`; extra arguments are
+forwarded to uvicorn / Vite (for example `./scripts/run-frontend.sh --host 0.0.0.0`). `.venv/`
+and `frontend/node_modules/` are gitignored.
+
+### 4. Manual setup (alternative)
+
+Backend using `uv` (includes dev tools for tests and linting):
 
 ```bash
 cd backend
-# uv (recommended)
 uv sync --all-extras --dev
-cp .env.example .env   # fill values
+cp .env.example .env   # optional; defaults work for local development
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-### 4. Frontend (when `frontend/` exists)
+Frontend:
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env   # fill values
+cp .env.example .env   # optional; VITE_API_BASE_URL defaults to http://localhost:8000
 npm run dev
 ```
 
