@@ -1,8 +1,8 @@
 import BunkumWordmarkHero, { type BunkumWordmarkHeroLink } from "@/components/ui/bunkum-wordmark-hero"
 
 const LANDING_LINKS: BunkumWordmarkHeroLink[] = [
-  { label: "Sign in", href: "/auth/login" },
-  { label: "Sign up", href: "/auth/signup" },
+  { label: "Log in / Sign up", href: "/auth/signup" },
+  { label: "Try it out", href: "/upload" },
 ]
 
 export default function BunkumWordmarkHeroDemo() {

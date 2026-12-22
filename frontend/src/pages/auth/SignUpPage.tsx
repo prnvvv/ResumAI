@@ -154,9 +154,11 @@ export function SignUpPage() {
         </AuthSubmitButton>
       </form>
 
-      <p className="auth-card__switch">
-        Already have an account? <AuthLink to={AUTH_PATHS.login}>Sign in</AuthLink>
-      </p>
+      <div className="auth-card__switch">
+        <AuthLink className="auth-button auth-button--secondary" to={AUTH_PATHS.login}>
+          Already have an account
+        </AuthLink>
+      </div>
     </AuthLayout>
   )
 }
