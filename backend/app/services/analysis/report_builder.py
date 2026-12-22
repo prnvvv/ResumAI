@@ -68,11 +68,14 @@ def _summary(
     has_job_context: bool,
 ) -> str:
     if strong:
-        return (
+        summary = (
             "Your resume is already strong across the evaluated dimensions; "
             "no major changes are needed. Only optional refinements are listed, "
             "and none should be applied without your approval."
         )
+        if not has_job_context:
+            summary += " No job description was supplied, so Job Compatibility was not evaluated."
+        return summary
     parts: list[str] = []
     for dimension in dimensions:
         label = dimension.dimension.value.replace("_", " ")
