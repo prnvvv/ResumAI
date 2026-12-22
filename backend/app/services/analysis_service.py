@@ -28,7 +28,7 @@ from app.schemas.analysis_schema import (
     report_to_dict,
 )
 from app.services.analysis.report_builder import build_evaluation_report
-from app.services.analysis.rubric import load_rubric
+from app.services.analysis.rubric import DETERMINISTIC_VERSION, load_rubric
 from app.services.resume_mapper import build_integration_payload
 from app.services.resume_service import get_authorized_document
 
@@ -55,7 +55,7 @@ def _input_hash(
         "rubric_version": settings.analysis_rubric_version,
         "prompt_version": settings.analysis_prompt_version,
         "model": settings.groq_model,
-        "deterministic_version": "1.0.0",
+        "deterministic_version": DETERMINISTIC_VERSION,
     }
     serialized = json.dumps(canonical, sort_keys=True, ensure_ascii=True, default=str)
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()

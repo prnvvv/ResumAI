@@ -186,10 +186,10 @@ def decompose_requirements(
     """Deterministically split a JD into bounded, classified requirements.
 
     This decomposes text only; it does not judge candidate ability or assign scores.
+    ``target_role`` is context for prompting and seniority checks, not a requirement:
+    a bare job title has no verifiable skills to match against the resume.
     """
     sources = [job_description or ""]
-    if target_role:
-        sources.append(f"Target role: {target_role}.")
     if additional_context:
         sources.append(additional_context)
     combined = "\n".join(source for source in sources if source.strip())

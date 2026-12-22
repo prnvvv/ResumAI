@@ -124,9 +124,9 @@ def test_full_pipeline_regression_fixed_fixtures() -> None:
     # Tolerance-based semantic / Job Compatibility assertions.
     jc = criteria["job_compatibility"]
     assert report.job_compatibility.score is not None
-    assert abs(report.job_compatibility.score - 73.7) <= TOLERANCE
-    assert abs(jc["requirement_coverage"]["score"] - 91.7) <= TOLERANCE
-    assert abs(jc["evidence_strength"]["score"] - 80.9) <= TOLERANCE
+    assert abs(report.job_compatibility.score - 83.2) <= TOLERANCE
+    assert abs(jc["requirement_coverage"]["score"] - 90.0) <= TOLERANCE
+    assert abs(jc["evidence_strength"]["score"] - 92.2) <= TOLERANCE
     assert jc["keyword_alignment"]["applicable"] is True
     assert abs(jc["seniority_alignment"]["score"] - 76.0) <= TOLERANCE
     assert report.job_compatibility.confidence >= 0.9
@@ -201,6 +201,30 @@ def test_no_job_context_excludes_job_compatibility_without_auto_zero() -> None:
     assert report.ats_compatibility.score is not None
     assert "No job description was supplied" in report.summary
     assert "not_detected" in " ".join(report.disclaimers)
+
+
+def test_target_role_alone_does_not_create_a_spurious_requirement() -> None:
+    from app.services.analysis.requirements import decompose_requirements
+
+    assert decompose_requirements(None, target_role="Software Engineer") == []
+
+    settings = Settings(_env_file=None, groq_api_key="test-key")
+    rubric = load_rubric(settings)
+    report = build_evaluation_report(
+        make_payload(job_description=None),
+        EvaluationContext(target_role="Software Engineer"),
+        settings=settings,
+        rubric=rubric,
+        client=FakeGroqClient(LlmEvaluationOutput()),
+    )
+    assert report.job_compatibility.status == DimensionStatus.NOT_EVALUATED
+    assert report.job_compatibility.score is None
+    assert report.job_compatibility.requirements == []
+    assert "Target role: Software Engineer" not in report.model_dump_json()
+    assert "No job description was supplied" in report.summary
+    assert report.resume_quality.score is not None
+    assert report.ats_compatibility.score is not None
+    assert report.versions.deterministic_version == "1.0.1"
 
 
 def test_weak_resume_with_extraction_warnings_reduces_confidence() -> None:

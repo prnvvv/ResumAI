@@ -311,8 +311,9 @@ def evaluate_job_compatibility(
     notes = [
         "'not_detected' means no evidence was found in the supplied resume text; "
         "it does not mean the candidate lacks the skill.",
-        "Job Compatibility is not evaluated without a job description or target role "
-        "(missing inputs are excluded from scoring rather than scored zero).",
+        "Job Compatibility is not evaluated without a job description or explicit "
+        "requirements; a target role alone has no verifiable requirements, and missing "
+        "inputs are excluded from scoring rather than scored zero.",
     ]
     if not semantic_valid:
         notes.append(

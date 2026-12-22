@@ -65,16 +65,17 @@ def _summary(
     *,
     recommendations: list[Recommendation],
     strong: bool,
-    has_job_context: bool,
+    job_evaluated: bool,
 ) -> str:
+    no_job_note = " No job description was supplied, so Job Compatibility was not evaluated."
     if strong:
         summary = (
             "Your resume is already strong across the evaluated dimensions; "
             "no major changes are needed. Only optional refinements are listed, "
             "and none should be applied without your approval."
         )
-        if not has_job_context:
-            summary += " No job description was supplied, so Job Compatibility was not evaluated."
+        if not job_evaluated:
+            summary += no_job_note
         return summary
     parts: list[str] = []
     for dimension in dimensions:
@@ -84,8 +85,8 @@ def _summary(
         else:
             parts.append(f"{label}: {dimension.score:.1f}/100")
     summary = "Independent evaluations — " + "; ".join(parts) + "."
-    if not has_job_context:
-        summary += " No job description was supplied, so Job Compatibility was not evaluated."
+    if not job_evaluated:
+        summary += no_job_note
     top = next(
         (item for item in recommendations if item.severity.value in {"high", "medium"}),
         None,
@@ -204,9 +205,7 @@ def build_evaluation_report(
     )
     dimensions = _attach_recommendations(dimensions, recommendations)
     strong = no_major_changes_needed(dimensions, recommendations)
-    has_job_context = bool(
-        job_description or target_role or company_name or additional_context or requirements
-    )
+    job_evaluated = job.score is not None
     warnings = [f"Extraction warning: {item}" for item in features.warnings]
     warnings.extend(assessment.warnings)
     if len(features.raw_text) > settings.max_evaluation_input_chars:
@@ -236,7 +235,7 @@ def build_evaluation_report(
             dimensions,
             recommendations=recommendations,
             strong=strong,
-            has_job_context=has_job_context,
+            job_evaluated=job_evaluated,
         ),
         disclaimers=list(_DISCLAIMERS),
         warnings=warnings,
