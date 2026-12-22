@@ -1,7 +1,23 @@
 #!/usr/bin/env bash
 # Create the repository-root .venv when missing and keep it in sync with
 # requirements.txt. Prints the virtualenv Python path on stdout; logs on stderr.
+# Invoked automatically by run-backend.sh, run-frontend.sh, and run-all.sh.
 set -euo pipefail
+
+QUIET=0
+for arg in "$@"; do
+  case "$arg" in
+    --quiet|-q) QUIET=1 ;;
+    --help|-h)
+      printf 'Usage: %s [--quiet]\n' "$0"
+      exit 0
+      ;;
+    *)
+      printf '[venv] error: unknown argument: %s\n' "$arg" >&2
+      exit 2
+      ;;
+  esac
+done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -10,6 +26,7 @@ REQUIREMENTS_FILE="${RESUMAI_REQUIREMENTS_FILE:-$ROOT_DIR/requirements.txt}"
 STAMP_FILE="$VENV_DIR/.requirements.sha256"
 
 log() { printf '[venv] %s\n' "$*" >&2; }
+info() { if [ "$QUIET" = "0" ]; then printf '[venv] %s\n' "$*" >&2; fi; }
 fail() { printf '[venv] error: %s\n' "$*" >&2; exit 1; }
 
 find_venv_python() {
@@ -77,7 +94,7 @@ REQUIRED_HASH="$(compute_hash)"
 INSTALLED_HASH="$(cat "$STAMP_FILE" 2>/dev/null || true)"
 if [ "$REQUIRED_HASH" = "$INSTALLED_HASH" ] &&
   "$PYTHON" -c 'import alembic, docx, fastapi, fitz, jwt, multipart, pydantic, pydantic_settings, sqlalchemy, uvicorn' >/dev/null 2>&1; then
-  log "virtualenv is up to date"
+  info "virtualenv is up to date"
 else
   log "installing backend dependencies from $REQUIREMENTS_FILE"
   "$PYTHON" -m pip install --disable-pip-version-check --upgrade pip >&2
