@@ -151,7 +151,7 @@ Configure in `backend/.env` (server-side only; never expose in the frontend):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `GROQ_API_KEY` | empty | Groq key; when absent, semantic classification is skipped with reduced confidence |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq chat completions model |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq chat completions model |
 | `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Groq API base URL |
 | `GROQ_TIMEOUT_SECONDS` | `20` | Per-request HTTP timeout |
 | `GROQ_MAX_RETRIES` | `2` | Retries for timeouts / 429 / 5xx |
