@@ -28,6 +28,7 @@ from tests.conftest import (
     make_two_column_pdf,
     make_two_column_table_pdf,
 )
+from tests.fixtures.actual_resume import make_actual_like_resume_document
 
 
 @pytest.mark.parametrize(
@@ -1060,9 +1061,12 @@ def test_combined_achievements_certifications_splits_nested_certifications() -> 
     entries = extract_entries("achievements", lines, 0.95)
     assert len(entries) == 7
     assert entries[0]["title"] == "Hackathons & Competitions"
-    assert entries[0]["date"] is None
-    assert entries[1]["title"] == "Patent Published (Patent No: 202541067987)"
+    assert entries[0]["date"] == "2025"
+    assert "HackHub\u201925" in entries[0]["description"]
+    assert entries[1]["title"] == "Patent Published"
     assert entries[1]["date"] is None
+    assert "Patent No: 202541067987" in entries[1]["description"]
+    assert "Patent No: 202541067987" in entries[1]["raw_text"]
     assert [entry["name"] for entry in entries[2:]] == [
         "Supervised ML: Regression & Classification",
         "Advanced ML Algorithms",
@@ -1079,3 +1083,107 @@ def test_combined_achievements_certifications_splits_nested_certifications() -> 
     ]
     assert all(entry["entry_type"] == "certification" for entry in entries[2:])
     assert all(entry["raw_text"] for entry in entries)
+
+
+def test_actual_like_resume_fixture_extracts_all_sections_entries_and_subsections() -> None:
+    normalized = normalize_document(make_actual_like_resume_document())
+
+    assert normalized.unclassified_content == []
+    assert normalized.candidate_headings == [
+        "WORK EXPERIENCE & LEADERSHIP",
+        "EDUCATION",
+        "PROJECTS",
+        "SKILLS",
+        "ACHIEVEMENTS & CERTIFICATIONS",
+    ]
+    assert [(section.heading, section.canonical_name) for section in normalized.sections] == [
+        ("Header", "contact_information"),
+        ("WORK EXPERIENCE & LEADERSHIP", "work_experience"),
+        ("EDUCATION", "education"),
+        ("PROJECTS", "projects"),
+        ("SKILLS", "technical_skills"),
+        ("ACHIEVEMENTS & CERTIFICATIONS", "achievements"),
+    ]
+
+    header = normalized.sections[0].entries[0]
+    assert header["name"] == "AARAV MEHTA"
+    assert header["email"] == "aarav.mehta@example.com"
+    assert header["phone"] == "+91 90000 00000"
+    assert header["links"] == [
+        "github.com/aaravmehta",
+        "linkedin.com/in/aaravmehta",
+        "leetcode.com/u/aarav-mehta",
+    ]
+
+    work_entries = normalized.sections[1].entries
+    assert len(work_entries) == 5
+    assert work_entries[0]["organization"] == "Example Technologies"
+    assert work_entries[0]["role"] == "SDE Intern"
+    assert work_entries[0]["location"] == "Pune, India"
+    assert work_entries[0]["end_date"] == "2026"
+    assert (work_entries[2]["start_date"], work_entries[2]["end_date"]) == ("2025", "2026")
+    assert (work_entries[3]["role"], work_entries[3]["organization"]) == (
+        "Data Science Lead",
+        "Robotics Society",
+    )
+
+    education_entries = normalized.sections[2].entries
+    assert len(education_entries) == 2
+    assert education_entries[0]["institution"] == "Example Institute of Technology (EIT)"
+    assert education_entries[0]["degree"] == "Bachelor of Technology"
+    assert education_entries[0]["field_of_study"] == "Computer Science & Engineering"
+    assert education_entries[0]["gpa"] == "9.08/10"
+    assert education_entries[1]["institution"] == "P.S. Example Secondary School"
+    assert education_entries[1]["degree"] == "Higher Secondary Education"
+    assert education_entries[1]["graduation_date"] == "May 2023"
+
+    project_entries = normalized.sections[3].entries
+    assert [entry["title"] for entry in project_entries] == [
+        "POLARIS \u2013 Agentic RAG Platform",
+        "KRED \u2013 Financial Intelligence Platform",
+        "AgroNome \u2013 Smart Agriculture Platform",
+        "Additional Projects",
+    ]
+    assert project_entries[0]["technologies"] == ["LangGraph", "Groq", "ChromaDB"]
+    assert project_entries[1]["achievements"] == ["Vashisht Hackathon \u2013 1st Place"]
+    assert project_entries[2]["achievements"] == ["Award: 6 Lakhs"]
+
+    skills_section = normalized.sections[4]
+    assert [subsection["title"] for subsection in skills_section.subsections] == [
+        "Languages",
+        "Web Technologies",
+        "Core CS",
+        "AI & ML",
+        "Frameworks & Tools",
+        "Databases & Cloud",
+    ]
+    assert skills_section.subsections[0]["items"] == [
+        "Python",
+        "Java",
+        "JavaScript",
+        "TypeScript",
+        "C/C++",
+        "SQL",
+    ]
+    assert "REST APIs" in skills_section.subsections[2]["items"]
+    assert len(skills_section.entries) == 6
+
+    achievement_entries = normalized.sections[5].entries
+    assert len(achievement_entries) == 7
+    assert achievement_entries[0]["title"] == "Hackathons & Competitions"
+    assert achievement_entries[0]["date"] == "2025"
+    assert "HackHub\u201925" in achievement_entries[0]["description"]
+    assert "Pitchathon\u201924" in achievement_entries[0]["description"]
+    assert achievement_entries[1]["title"] == "Patent Published"
+    assert achievement_entries[1]["date"] is None
+    assert "Patent No: 202541067987" in achievement_entries[1]["description"]
+    certifications = achievement_entries[2:]
+    assert all(entry["entry_type"] == "certification" for entry in certifications)
+    assert [(entry["name"], entry["issuer"]) for entry in certifications] == [
+        ("Supervised ML: Regression & Classification", "Stanford"),
+        ("Advanced ML Algorithms", "Stanford"),
+        ("Machine Learning with Python", "IBM"),
+        ("Introduction to Generative AI", "Google"),
+        ("AWS ML Foundations", "AWS"),
+    ]
+    assert all(entry["raw_text"] for entry in certifications)
