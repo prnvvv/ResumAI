@@ -1222,3 +1222,360 @@ def test_actual_like_resume_fixture_extracts_all_sections_entries_and_subsection
         ("AWS ML Foundations", "AWS"),
     ]
     assert all(entry["raw_text"] for entry in certifications)
+    assert [subsection["title"] for subsection in normalized.sections[5].subsections] == [
+        "Achievements",
+        "Certifications",
+    ]
+    assert normalized.sections[5].subsections[0]["items"] == [
+        "Hackathons & Competitions",
+        "Patent Published",
+    ]
+    assert len(normalized.sections[5].subsections[1]["entries"]) == 5
+    validation = normalized.validation
+    assert validation["passed"] is True
+    assert validation["content_preservation"]["preservation_ratio"] == 1.0
+    assert validation["content_preservation"]["missing_lines"] == []
+    assert validation["content_preservation"]["duplicate_lines"] == []
+    assert validation["classification"]["incorrect_section_assignments"] == []
+    assert validation["classification"]["accidental_merges"] == []
+
+
+def test_two_column_profile_fixture_extracts_nested_sections_and_metadata() -> None:
+    normalized = normalize_document(make_two_column_profile_document())
+
+    assert [item["raw_text"] for item in normalized.unclassified_content] == [
+        "Computer Science undergraduate focused on app development and automation.",
+        "Demonstrated leadership through event organization and data analysis.",
+    ]
+    assert normalized.candidate_headings == [
+        "EDUCATION",
+        "COURSEWORK",
+        "SKILLS",
+        "CLUB ACTIVITIES",
+        "EXPERIENCE",
+        "PROJECTS",
+    ]
+    sections = {section.canonical_name: section for section in normalized.sections}
+    assert set(sections) == {
+        "contact_information",
+        "education",
+        "coursework",
+        "technical_skills",
+        "extracurricular_activities",
+        "work_experience",
+        "projects",
+    }
+    header = sections["contact_information"].entries[0]
+    assert header["name"] == "MAYA KRISHNAN"
+    assert header["email"] == "maya.k@example.com"
+    assert header["phone"] == "+91 90000 11111"
+    assert header["links"] == [
+        "github.com/maya-dev",
+        "linkedin.com/in/maya-dev",
+    ]
+
+    education = sections["education"].entries
+    assert [(entry["institution"], entry["degree"]) for entry in education] == [
+        ("NORTHFIELD INSTITUTE OF TECHNOLOGY", "B.Tech"),
+        ("SECOND INSTITUTE OF SCIENCE", "BS"),
+        ("CITY PUBLIC SCHOOL", None),
+    ]
+    assert education[0]["field_of_study"] == "Computer Science"
+    assert education[0]["location"] == "Example City, India"
+    assert education[0]["gpa"] == "9.32 / 10.0"
+    assert (education[0]["start_date"], education[0]["end_date"]) == (None, "May 2027")
+    assert education[1]["field_of_study"] == "Data Science"
+    assert education[1]["gpa"] == "8.75 / 10.0"
+    assert education[2]["location"] == "Example City, India"
+    assert education[2]["graduation_date"] == "May 2023"
+
+    assert [entry["title"] for entry in sections["coursework"].entries] == [
+        "Computer Networks",
+        "Design and Analysis of Algorithms",
+        "Computer Architecture",
+        "Compiler Design",
+        "Cloud Computing",
+        "Operating Systems",
+        "Tools of Data Science",
+        "Prompt Engineering",
+    ]
+
+    skills = sections["technical_skills"]
+    assert [subsection["title"] for subsection in skills.subsections] == [
+        "Programming",
+        "Soft Skills",
+    ]
+    assert skills.entries[0]["skills"] == [
+        "Python",
+        "Java",
+        "SQL",
+        "React",
+        "Node.js",
+    ]
+    assert skills.entries[1]["skills"] == ["Communication", "Teamwork"]
+
+    clubs = sections["extracurricular_activities"].entries
+    assert [(entry["organization"], entry["role"]) for entry in clubs] == [
+        ("Open Source Programming Club", "Cyber Security Lead"),
+        ("Linux Club", "Technical Team Member"),
+        ("Mathematics Club", "Content Lead"),
+    ]
+    assert all(entry["entry_type"] == "leadership" for entry in clubs)
+
+    experience = sections["work_experience"].entries
+    assert len(experience) == 2
+    assert experience[0]["organization"] == "Northwind Systems"
+    assert experience[0]["role"] == "Software Engineering Intern"
+    assert experience[0]["location"] == "Example City, India"
+    assert (experience[0]["start_date"], experience[0]["end_date"]) == (
+        "May 2025",
+        "July 2025",
+    )
+    assert experience[0]["entry_type"] == "internship"
+    assert experience[0]["description"] == [
+        "Developed Python automation scripts for reporting.",
+        "Integrated APIs to reduce manual errors.",
+    ]
+    assert experience[1]["organization"] == "Cobalt Labs"
+    assert experience[1]["role"] == "AI-Cloud Intern"
+    assert experience[1]["location"] == "Remote"
+    assert (experience[1]["start_date"], experience[1]["end_date"]) == (
+        "May 2024",
+        "Aug 2024",
+    )
+
+    projects = sections["projects"].entries
+    assert [entry["title"] for entry in projects] == [
+        "ORBIT | Group Discussion Game App",
+        "LEDGER | Legal Assistant Bot",
+        "PATCHWORK | Security Research Tool",
+        "STOCKROOM | Inventory Website",
+        "GARDEN | Commerce Platform",
+    ]
+    assert projects[0]["metadata"] == ["Tech stack: Flutter, Firebase, custom models"]
+    assert projects[0]["description"] == [
+        "Built a real-time discussion app with argument scoring.",
+        "Evaluated responses with custom ML models.",
+    ]
+    assert "Tech stack:" not in " ".join(projects[0]["description"])
+    assert projects[3]["metadata"] == ["Tech stack: Next.js, Firebase, Figma"]
+    assert projects[4]["description"] == ["Designed product catalog and checkout flows."]
+
+    validation = normalized.validation
+    assert validation["passed"] is True
+    assert validation["content_preservation"]["source_line_count"] == 64
+    assert validation["content_preservation"]["preserved_line_count"] == 64
+    assert validation["content_preservation"]["preservation_ratio"] == 1.0
+    assert validation["content_preservation"]["missing_lines"] == []
+    assert validation["content_preservation"]["duplicate_lines"] == []
+    assert validation["classification"]["unclassified_line_count"] == 2
+    assert validation["classification"]["incorrect_section_assignments"] == []
+    assert validation["classification"]["accidental_merges"] == []
+
+
+def test_plain_titlecase_aliases_are_headings_while_body_lines_are_not() -> None:
+    document = _synthetic_document(
+        [
+            _synthetic_block("SUMMARY", y=70, font_size=12),
+            _synthetic_block("Engineer focused on backend systems.", y=88),
+            _synthetic_block("Skills", y=110, font_size=9, bold=False),
+            _synthetic_block("Python, SQL, FastAPI", y=128),
+            _synthetic_block("research.", y=146),
+        ]
+    )
+    normalized = normalize_document(document)
+    assert [section.heading for section in normalized.sections] == ["SUMMARY", "Skills"]
+    assert [section.canonical_name for section in normalized.sections] == [
+        "professional_summary",
+        "technical_skills",
+    ]
+    assert normalized.unclassified_content == []
+    assert normalized.sections[1].raw_text == "Python, SQL, FastAPI\nresearch."
+    assert normalized.sections[1].entries[0]["skills"] == [
+        "Python",
+        "SQL",
+        "FastAPI",
+        "research",
+    ]
+    assert normalized.sections[1].entries[0]["raw_text"] == (
+        "Python, SQL, FastAPI\nresearch."
+    )
+    assert normalized.validation["passed"] is True
+
+
+def test_additional_projects_prose_stays_grouped_without_clear_boundaries() -> None:
+    entries = extract_entries(
+        "projects",
+        [
+            "4. Additional Projects",
+            "Led the development of AutCore, an AI-driven screening system with",
+            "wrapped continuation and published pkstruct, a Python DSA library.",
+        ],
+        0.9,
+    )
+    assert len(entries) == 1
+    assert entries[0]["title"] == "Additional Projects"
+    assert entries[0]["group_title"] is None
+    assert entries[0]["description"] == [
+        "Led the development of AutCore, an AI-driven screening system with",
+        "wrapped continuation and published pkstruct, a Python DSA library.",
+    ]
+    assert entries[0]["raw_text"].startswith("4. Additional Projects")
+
+
+def test_validation_reports_content_preservation_separately_from_classification() -> None:
+    document = _synthetic_document(
+        [
+            _synthetic_block("EXPERIENCE", y=20, font_size=12),
+            _synthetic_block("Built API services", y=40),
+            _synthetic_block("Managed team delivery", y=52),
+            _synthetic_block("Stray note", y=64),
+        ]
+    )
+    complete = NormalizedSection(
+        heading="EXPERIENCE",
+        content="Built API services\nManaged team delivery",
+        page_number=1,
+        canonical_name="work_experience",
+        raw_text="Built API services\nManaged team delivery",
+    )
+    clean = _validate_extraction(
+        document,
+        [complete],
+        [{"raw_text": "Stray note", "page_number": 1, "reason": "no_section_match"}],
+        [],
+        ["EXPERIENCE"],
+    )
+    assert clean["content_preservation"]["source_line_count"] == 4
+    assert clean["content_preservation"]["preserved_line_count"] == 4
+    assert clean["content_preservation"]["preservation_ratio"] == 1.0
+    assert clean["content_preservation"]["passed"] is True
+    assert clean["classification"]["classified_line_count"] == 2
+    assert clean["classification"]["unclassified_line_count"] == 1
+    assert clean["classification"]["passed"] is True
+
+    missing = _validate_extraction(document, [complete], [], [], ["EXPERIENCE"])
+    assert missing["content_preservation"]["passed"] is False
+    assert missing["content_preservation"]["missing_lines"] == ["Stray note"]
+    assert missing["classification"]["passed"] is True
+
+    partial = NormalizedSection(
+        heading="EXPERIENCE",
+        content="Built API services",
+        page_number=1,
+        canonical_name="work_experience",
+        raw_text="Built API services",
+    )
+    partial_result = _validate_extraction(document, [partial], [], [], ["EXPERIENCE"])
+    assert partial_result["content_preservation"]["passed"] is False
+    assert partial_result["content_preservation"]["missing_lines"] == [
+        "Managed team delivery",
+        "Stray note",
+    ]
+    assert partial_result["content_preservation"]["preservation_ratio"] == 0.5
+
+    duplicate = _validate_extraction(
+        _synthetic_document([_synthetic_block("Built API services", y=40)]),
+        [
+            NormalizedSection(
+                heading="EXPERIENCE",
+                content="Built API services",
+                page_number=1,
+                canonical_name="work_experience",
+                raw_text="Built API services\nBuilt API services",
+            )
+        ],
+        [],
+        [],
+        ["EXPERIENCE"],
+    )
+    assert duplicate["content_preservation"]["passed"] is False
+    assert duplicate["content_preservation"]["duplicate_lines"] == ["Built API services"]
+
+
+def test_validation_detects_accidental_merges_and_incorrect_assignments() -> None:
+    merged_document = _synthetic_document(
+        [
+            _synthetic_block("EXPERIENCE", y=20, font_size=12),
+            _synthetic_block("1. Alpha Corp", y=40, bold=True),
+            _synthetic_block("Software Intern", y=52),
+            _synthetic_block("2. Beta Corp", y=64, bold=True),
+            _synthetic_block("Data Intern", y=76),
+        ]
+    )
+    merged_section = NormalizedSection(
+        heading="EXPERIENCE",
+        content="1. Alpha Corp\nSoftware Intern\n2. Beta Corp\nData Intern",
+        page_number=1,
+        canonical_name="work_experience",
+        raw_text="1. Alpha Corp\nSoftware Intern\n2. Beta Corp\nData Intern",
+        entries=[
+            {
+                "organization": "Alpha Corp",
+                "title": "Alpha Corp",
+                "raw_text": "1. Alpha Corp\nSoftware Intern\n2. Beta Corp\nData Intern",
+            }
+        ],
+    )
+    merged = _validate_extraction(
+        merged_document, [merged_section], [], [], ["EXPERIENCE"]
+    )
+    assert merged["content_preservation"]["passed"] is True
+    assert merged["classification"]["passed"] is False
+    assert merged["classification"]["accidental_merges"] == [
+        {
+            "section": "work_experience",
+            "entry": "Alpha Corp",
+            "reason": "multiple_numbered_entry_markers",
+            "markers": ["Alpha Corp", "Beta Corp"],
+        }
+    ]
+
+    assignment_document = _synthetic_document(
+        [
+            _synthetic_block("SKILLS", y=20, font_size=12),
+            _synthetic_block("Python", y=40),
+        ]
+    )
+    wrong_section = NormalizedSection(
+        heading="SKILLS",
+        content="Python",
+        page_number=1,
+        canonical_name="education",
+        raw_text="Python",
+    )
+    wrong = _validate_extraction(
+        assignment_document, [wrong_section], [], [], ["SKILLS"]
+    )
+    assert wrong["content_preservation"]["passed"] is True
+    assert wrong["classification"]["passed"] is False
+    assert wrong["classification"]["incorrect_section_assignments"] == [
+        {
+            "section": "education",
+            "heading": "SKILLS",
+            "reason": "heading_taxonomy_mismatch",
+            "expected": "technical_skills",
+        }
+    ]
+
+    outside_entry = NormalizedSection(
+        heading="SKILLS",
+        content="Python",
+        page_number=1,
+        canonical_name="technical_skills",
+        raw_text="Python",
+        entries=[{"title": "Python", "raw_text": "Invented bullet"}],
+    )
+    outside = _validate_extraction(
+        assignment_document, [outside_entry], [], [], ["SKILLS"]
+    )
+    assert outside["content_preservation"]["passed"] is True
+    assert outside["classification"]["passed"] is False
+    assert outside["classification"]["incorrect_section_assignments"] == [
+        {
+            "section": "technical_skills",
+            "entry": "Python",
+            "line": "Invented bullet",
+            "reason": "entry_content_outside_section",
+        }
+    ]
