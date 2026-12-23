@@ -440,3 +440,372 @@ def _education_entries(lines: list[str], confidence: float) -> list[dict[str, An
     return entries
 
 
+def _group_certifications(lines: list[str]) -> list[list[str]]:
+    continuation_re = re.compile(
+        r"^\s*(?:credential|certification\s+(?:id|number|no\.?)|certificate\s+(?:id|number|no\.?)|"
+        r"expiry|expires|expiration|valid\s+(?:until|through|till)|issued|issue\s+date|"
+        r"url|link)\b",
+        re.IGNORECASE,
+    )
+    groups: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        clean = line.strip()
+        if not clean:
+            continue
+        is_continuation = bool(
+            current
+            and (
+                continuation_re.match(clean)
+                or _URL_RE.fullmatch(clean)
+                or (_SINGLE_DATE_RE.fullmatch(clean) and not _is_bullet(clean))
+            )
+        )
+        bullet = _is_bullet(clean)
+        if bullet or not current or not is_continuation:
+            if current and (bullet or not is_continuation):
+                groups.append(current)
+                current = [clean]
+            elif not current:
+                current = [clean]
+            else:
+                current.append(clean)
+        else:
+            current.append(clean)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _certification_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for group in _group_certifications(lines):
+        header = group[0]
+        all_text = "\n".join(group)
+        clean = _strip_bullet(header)
+        if not clean:
+            continue
+        start_date, end_date = _dates_in(clean)
+        if re.search(r"\bexpir", clean, re.IGNORECASE):
+            issue_date, expiry_date = start_date, end_date or start_date
+        else:
+            issue_date = start_date or end_date
+            expiry_date = end_date if start_date else None
+        for continuation in group[1:]:
+            if re.search(r"\bexpir", continuation, re.IGNORECASE):
+                _, continuation_expiry = _dates_in(continuation)
+                if continuation_expiry:
+                    expiry_date = continuation_expiry
+        base = _strip_dates(clean)
+        segments = [
+            part.strip()
+            for part in re.split(r"\s*[|\u2013\u2014]\s*|\s+-\s+|\s+by\s+|\s+from\s+", base)
+            if part.strip()
+        ]
+        if len(segments) == 1 and "," in base:
+            segments = [part.strip() for part in base.split(",") if part.strip()]
+        name = segments[0] if segments else base
+        issuer = segments[1] if len(segments) > 1 else None
+        url_match = _URL_RE.search(all_text)
+        id_match = re.search(
+            r"(?:credential\s+(?:id|number|no\.?)|credential|"
+            r"cert(?:ificate|ification)\s+(?:id|number|no\.?))\s*[:#\-]?\s*"
+            r"([A-Za-z0-9][A-Za-z0-9._-]{3,})",
+            all_text,
+            re.IGNORECASE,
+        )
+        entries.append(
+            {
+                "name": name or clean,
+                "issuer": issuer,
+                "issue_date": issue_date,
+                "expiry_date": expiry_date,
+                "credential_id": id_match.group(1) if id_match else None,
+                "credential_url": url_match.group(0) if url_match else None,
+                "raw_text": all_text,
+                "confidence": round(
+                    min(confidence, 0.9 if len(segments) > 1 or issue_date else 0.78), 2
+                ),
+            }
+        )
+    return entries
+
+
+def _group_projects(lines: list[str]) -> list[list[str]]:
+    groups: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        bullet = _is_bullet(line)
+        has_marker = bool(
+            _DATE_RANGE_RE.search(line) or _SINGLE_DATE_RE.search(line) or _URL_RE.search(line)
+        )
+        new_header = bool(
+            not bullet
+            and current
+            and (
+                has_marker
+                or (
+                    any(_is_bullet(item) for item in current)
+                    and len(line) <= 90
+                    and not line.endswith((".", ","))
+                )
+            )
+        )
+        if new_header:
+            groups.append(current)
+            current = [line]
+        elif not current:
+            current = [line]
+        else:
+            current.append(line)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _project_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for group in _group_projects(lines):
+        header = _strip_bullet(group[0])
+        rest = group[1:]
+        start_date, end_date = _dates_in(header)
+        url_match = _URL_RE.search("\n".join(group))
+        title = _strip_dates(_URL_RE.sub("", header))
+        title = re.sub(r"\s+", " ", title).strip(" -\u2013\u2014|,;:")
+        description_lines = [_strip_bullet(line) for line in rest if line.strip()]
+        all_text = "\n".join(group)
+        entries.append(
+            {
+                "title": title or header,
+                "description": description_lines or [header],
+                "technologies": _extract_technologies(all_text),
+                "start_date": start_date,
+                "end_date": end_date,
+                "url": url_match.group(0) if url_match else None,
+                "responsibilities": description_lines,
+                "raw_text": all_text,
+                "confidence": round(min(confidence, 0.9 if title else 0.78), 2),
+            }
+        )
+    return entries
+
+
+def _skill_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for line in lines:
+        clean = _strip_bullet(line)
+        if not clean:
+            continue
+        category: str | None = None
+        values = clean
+        if ":" in clean:
+            category, values = clean.split(":", 1)
+            category = category.strip() or None
+        skills = [item.strip(" .;") for item in re.split(r",|;|\||•", values) if item.strip(" .;")]
+        entries.append(
+            {
+                "category": category,
+                "skills": skills,
+                "raw_text": line,
+                "confidence": round(min(confidence, 0.92 if category else 0.86), 2),
+            }
+        )
+    return entries
+
+
+def _split_bullet_items(lines: list[str]) -> list[list[str]]:
+    items: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        bullet = _is_bullet(line)
+        continuation = bool(current and not bullet and line[:1].islower())
+        if bullet or not current or not continuation:
+            if current:
+                items.append(current)
+            current = [line]
+        else:
+            current.append(line)
+    if current:
+        items.append(current)
+    return items
+
+
+def _list_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for item in _split_bullet_items(lines):
+        text = " ".join(_strip_bullet(line) for line in item).strip()
+        if not text:
+            continue
+        start_date, end_date = _dates_in(text)
+        entries.append(
+            {
+                "title": _strip_dates(_strip_bullet(item[0])),
+                "description": text,
+                "date": end_date or start_date,
+                "start_date": start_date,
+                "end_date": end_date,
+                "technologies": _extract_technologies(text),
+                "raw_text": "\n".join(item),
+                "confidence": round(min(confidence, 0.82), 2),
+            }
+        )
+    return entries
+
+
+def _summary_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    text = "\n".join(lines).strip()
+    if not text:
+        return []
+    return [
+        {
+            "text": " ".join(lines),
+            "raw_text": text,
+            "confidence": round(min(confidence, 0.9), 2),
+        }
+    ]
+
+
+def _language_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for line in lines:
+        clean = _strip_bullet(line)
+        if not clean:
+            continue
+        parts = [part.strip() for part in re.split(r",|;|\||•", clean) if part.strip()]
+        for part in parts:
+            if ":" in part:
+                name, proficiency = (piece.strip() for piece in part.split(":", 1))
+            else:
+                level_match = re.match(r"^(.*?)\s*\(([^)]+)\)$", part)
+                if level_match:
+                    name, proficiency = level_match.group(1).strip(), level_match.group(2)
+                else:
+                    name, proficiency = part, None
+            entries.append(
+                {
+                    "name": name,
+                    "proficiency": proficiency or None,
+                    "raw_text": part,
+                    "confidence": round(min(confidence, 0.85), 2),
+                }
+            )
+    return entries
+
+
+def _contact_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+    text = "\n".join(lines).strip()
+    if not text:
+        return []
+    links = _URL_RE.findall(text)
+    emails = _EMAIL_RE.findall(text)
+    phones = _find_phones(text)
+    name = None
+    for line in lines:
+        if (
+            line
+            and not _EMAIL_RE.search(line)
+            and not _find_phones(line)
+            and not _URL_RE.search(line)
+            and len(line) <= 80
+            and not line.lower().startswith(("linkedin", "github"))
+        ):
+            name = line.strip()
+            break
+    return [
+        {
+            "name": name,
+            "email": emails[0] if emails else None,
+            "phone": phones[0] if phones else None,
+            "links": links,
+            "raw_text": text,
+            "confidence": round(min(confidence, 0.88), 2),
+        }
+    ]
+
+
+def extract_entries(
+    canonical_name: str, lines: list[str], confidence: float
+) -> list[dict[str, Any]]:
+    """Deterministically group section lines into section-specific entry objects."""
+    cleaned = _clean_lines(lines)
+    if not cleaned:
+        return []
+    if canonical_name in {
+        "work_experience",
+        "leadership_experience",
+        "internships",
+        "volunteering",
+        "positions_of_responsibility",
+        "research_experience",
+    }:
+        return _experience_entries(cleaned, confidence)
+    if canonical_name == "education":
+        return _education_entries(cleaned, confidence)
+    if canonical_name == "certifications":
+        return _certification_entries(cleaned, confidence)
+    if canonical_name == "projects":
+        return _project_entries(cleaned, confidence)
+    if canonical_name == "technical_skills":
+        return _skill_entries(cleaned, confidence)
+    if canonical_name == "achievements":
+        return _list_entries(cleaned, confidence)
+    if canonical_name == "professional_summary":
+        return _summary_entries(cleaned, confidence)
+    if canonical_name == "languages":
+        return _language_entries(cleaned, confidence)
+    if canonical_name == "contact_information":
+        return _contact_entries(cleaned, confidence)
+    return _list_entries(cleaned, confidence)
+
+
+def heuristic_section_for_line(line: str) -> tuple[str, float] | None:
+    """Return a low-confidence canonical section guess for unheaded content."""
+    clean = line.strip()
+    if not clean:
+        return None
+    lower = clean.lower()
+    if (
+        _EMAIL_RE.search(clean)
+        or _find_phones(clean)
+        or re.search(r"linkedin|github\.com|portfolio|https?://", lower)
+    ):
+        return "contact_information", 0.62
+    if re.search(
+        r"\b(?:university|college|institute|school|academy)\b", lower
+    ) or _DEGREE_RE.search(clean):
+        return "education", 0.68
+    if re.search(r"\b(?:certified|certification|certificate|credential|licensed)\b", lower):
+        return "certifications", 0.64
+    if re.search(r"\b(?:volunteer|volunteering|community service)\b", lower):
+        return "volunteering", 0.6
+    if _DATE_RANGE_RE.search(clean) and (
+        _looks_like_role(clean)
+        or _looks_like_org(clean)
+        or re.search(r"\b(?:intern|engineer|developer)\b", lower)
+    ):
+        return "work_experience", 0.66
+    if re.search(
+        r"\b(?:project|built|developed|implemented|created)\b", lower
+    ) and _extract_technologies(clean):
+        return "projects", 0.58
+    if re.search(
+        r"\b(?:award|honou?r|winner|won|medal|rank|scholarship|distinction|achievement)\b",
+        lower,
+    ):
+        return "achievements", 0.64
+    if re.search(r"\b(?:published|publication|journal|conference paper|paper)\b", lower):
+        return "publications", 0.6
+    if (
+        re.search(r"\b(?:skills?|proficient|proficiency|expertise)\b", lower)
+        or len(_extract_technologies(clean)) >= 3
+    ):
+        return "technical_skills", 0.6
+    if re.search(r"\b(?:language|languages)\b", lower) and ":" in clean:
+        return "languages", 0.58
+    if re.search(r"\b(?:interest|hobbies)\b", lower):
+        return "interests", 0.58
+    if re.search(
+        r"\b(?:leadership|president|chair|secretary|treasurer|captain|coordinator)\b", lower
+    ):
+        return "leadership_experience", 0.56
+    return None
