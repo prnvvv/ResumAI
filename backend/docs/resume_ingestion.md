@@ -477,11 +477,47 @@ Non-fatal extraction warnings (status still `completed`):
   - `entries` contains deterministic, best-effort structured records extracted from the section
     text; `raw_text` always preserves the source text for traceability.
   - `subsections` captures nested groups such as bold skill categories under `SKILLS`
-    (`Languages`, `Web Frameworks`, ...) without turning them into top-level sections.
-  - Inline nested certifications inside a combined `Achievements & Certifications` section are
-    split into independent entries with `entry_type: "certification"`, a `name`, and an `issuer`
-    when parseable; achievement metadata parentheticals (for example `(Patent No: ...)`) stay in
-    the description and raw text while the entry title stays clean.
+    (`Languages`, `Web Frameworks`, ...) without turning them into top-level sections. Arbitrary
+    skill category names are preserved, including wrapped value lines and bulleted values.
+  - Experience entries expose `organization`, `role`, `title`, `location`, dates, `date`,
+    `entry_type`/`type` (`internship`, `leadership`, `employment`, ...), `description`,
+    `technologies`, and `raw_text`. Standalone role/date/location annotation lines attach to the
+    current entry instead of starting a new one.
+  - Education entries expose `institution`, `degree`, `field_of_study`, `location`, dates,
+    `graduation_date`, `gpa`, `score`, `relevant_coursework`, `details`, and `raw_text`.
+    Institution-first and degree-first layouts, score/location metadata, and grouped school
+    lines are supported without merging separate degrees.
+  - Project entries separate optional `metadata` (for example `Tech stack: ...` or
+    `Award: ...`) from `description`, and expose `technologies`, dates, `url`, `achievements`,
+    and `raw_text`. A grouped `Additional Projects` block is split only on unambiguous
+    independent entry boundaries; wrapped prose stays grouped under one entry.
+  - Achievement entries expose `entry_type`/`type` (`achievement`, `award`, `patent`,
+    `certification`), `title`, `description`, dates, `identifier`, and `patent_number` when
+    parseable. Inline nested certifications inside a combined `Achievements & Certifications`
+    section are split into independent entries with `entry_type: "certification"`,
+    `group_title: "Certifications"`, a `name`/`title`, and an `issuer` when parseable. Mixed
+    achievements/certifications also produce `Achievements` and `Certifications` subsections.
+    Achievement metadata parentheticals (for example `(Patent No: ...)`) stay in the
+    description and raw text while the entry title stays clean.
+  - `COURSEWORK` / `Relevant Coursework` headings produce one entry per course; `CLUB
+    ACTIVITIES` / extracurricular headings group organization and role lines into
+    `organization`/`role` entries with `entry_type` `leadership` or `extracurricular`.
+  - Original numbering, bullet wording, side-by-side metadata, and wrapped lines remain in
+    `raw_text`; bullet markers may be stripped from structured fields only.
+- `validation` (available on `NormalizedExtraction` from `normalize_document`, not persisted or
+  returned by the API) reports content preservation separately from classification quality:
+  - `content_preservation`: `source_line_count`, `preserved_line_count`, `preservation_ratio`,
+    `missing_lines`, `duplicate_lines`, `unexpected_lines`, `passed`.
+  - `classification`: `classified_line_count`, `unclassified_line_count`,
+    `candidate_heading_count`, `section_count`, `incorrect_section_assignments`,
+    `accidental_merges`, `passed`.
+  - Content preservation verifies every source line survives into section raw text, headings,
+    unclassified content, or tables; a missing or duplicated line fails preservation without
+    changing classification metrics. Classification validation flags heading/taxonomy
+    mismatches, entry content outside its section, and merged numbered entries.
+  - Body lines, lowercase sentence fragments (for example `research.`), and numbered entry
+    titles are not promoted to section headings; plain title-case aliases are accepted only
+    when heading-like.
 - `tables`: list of `{page_number, rows}` (PDF tables when detectable; DOCX tables always
   preserved). DOCX table rows are also appended to `raw_text` as `cell | cell` lines so no text is
   lost.
@@ -613,7 +649,10 @@ uv run alembic heads
 The suite covers byte validation, PDF/DOCX parser edge cases (multi-page, scanned/empty, encrypted,
 malformed, tables, macros, zip bombs), API success/error contracts, guest token authorization,
 cross-user isolation, deduplication, storage/database/timeout failure cleanup, expired guest purge,
-JWT verification, health probes, and OpenAPI exposure.
+JWT verification, health probes, OpenAPI exposure, layout-aware multi-column/sidebar/multipage
+section extraction, typed entry extraction (education, experience, projects, skills, coursework,
+achievements, certifications, extracurriculars), conservative `Additional Projects` grouping, and
+content-preservation vs classification validation diagnostics.
 
 ## Known limitations
 
