@@ -164,6 +164,16 @@ def _find_phones(text: str) -> list[str]:
     return phones
 
 
+def has_contact_details(text: str) -> bool:
+    """Return whether a line contains email, phone, URL, or profile-link signals."""
+    return bool(
+        _EMAIL_RE.search(text)
+        or _URL_RE.search(text)
+        or _find_phones(text)
+        or re.search(r"\b(?:linkedin|github|leetcode)\.com\b", text, re.IGNORECASE)
+    )
+
+
 def _dates_in(text: str) -> tuple[str | None, str | None]:
     range_match = _DATE_RANGE_RE.search(text)
     if range_match:
