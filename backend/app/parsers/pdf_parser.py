@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from app.domain.errors import (
     ResumeIngestionError,
 )
 from app.domain.resume_status import ExtractionWarning
+from app.normalizers.section_taxonomy import match_heading_line
 from app.parsers.base import ParsedBlock, ParsedDocument, ParsedPage
 
 pymupdf.no_recommend_layout()
@@ -28,6 +30,15 @@ class _PageItem:
     is_bold: bool = False
     font_size: float | None = None
     rows: list[list[str]] | None = None
+    column_index: int | None = None
+
+
+@dataclass(slots=True)
+class _ColumnNode:
+    split: float | None = None
+    left: _ColumnNode | None = None
+    right: _ColumnNode | None = None
+    column_index: int | None = None
 
 
 def _bbox_tuple(value: object) -> tuple[float, float, float, float] | None:
@@ -117,14 +128,47 @@ def _extract_tables(page: pymupdf.Page) -> list[_PageItem]:
     return items
 
 
-def _detect_column_split(lines: list[_PageItem], page_width: float) -> float | None:
-    if page_width <= 0 or len(lines) < 4:
+_DATE_OR_MARKER_RE = re.compile(
+    r"^(?:[\s\d.,:/\-\u2013\u2014()+]|"
+    r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|"
+    r"present|current|now|ongoing|page|of)+$",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_date_or_marker(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped or not any(character.isdigit() for character in stripped):
+        return False
+    return bool(_DATE_OR_MARKER_RE.match(stripped))
+
+
+def _looks_like_annotation(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped or _looks_like_date_or_marker(stripped):
+        return True
+    if len(stripped) > 40 or any(marker in stripped for marker in (";", ":", "!", "?")):
+        return False
+    if match_heading_line(stripped) is not None:
+        return False
+    words = stripped.split()
+    if not 1 <= len(words) <= 4 or stripped.endswith("."):
+        return False
+    return all(
+        word[:1].isupper() or word.lower() in {"of", "in", "on", "at", "de", "la"}
+        for word in words
+        if word[:1].isalpha()
+    )
+
+
+def _detect_column_split(items: list[_PageItem], page_width: float) -> float | None:
+    if page_width <= 0 or len(items) < 4:
         return None
     tolerance = max(page_width * 0.015, 4.0)
     coordinates = sorted(
         {
-            *[round(item.bbox[0], 1) for item in lines],
-            *[round(item.bbox[2], 1) for item in lines],
+            *[round(item.bbox[0], 1) for item in items],
+            *[round(item.bbox[2], 1) for item in items],
         }
     )
     best_score = 0.0
@@ -134,69 +178,144 @@ def _detect_column_split(lines: list[_PageItem], page_width: float) -> float | N
         if gap < page_width * 0.02:
             continue
         split = (left_edge + right_edge) / 2.0
-        left = [item for item in lines if item.bbox[2] <= split + tolerance]
-        right = [item for item in lines if item.bbox[0] >= split - tolerance]
+        left = [item for item in items if item.bbox[2] <= split + tolerance]
+        right = [item for item in items if item.bbox[0] >= split - tolerance]
         if len(left) < 2 or len(right) < 2:
             continue
-        spanning = len(lines) - len(left) - len(right)
-        # Favor splits that explain more lines while penalizing lines that cross
-        # the gutter (usually full-width title/contact lines).
-        score = float(min(len(left), len(right))) + 0.25 * (len(left) + len(right)) - 0.6 * spanning
-        if score > best_score:
-            best_score = score
-            best_split = split
+        # Right-aligned dates, locations, or page numbers are not a second column.
+        for side in (left, right):
+            side_width = max(item.bbox[2] for item in side) - min(
+                item.bbox[0] for item in side
+            )
+            if side_width < page_width * 0.25 and all(
+                _looks_like_annotation(item.text) for item in side
+            ):
+                break
+        else:
+            spanning = len(items) - len(left) - len(right)
+            # Favor splits that explain more items while penalizing items that cross
+            # the gutter (usually full-width title/contact lines).
+            score = (
+                float(min(len(left), len(right)))
+                + 0.25 * (len(left) + len(right))
+                - 0.6 * spanning
+            )
+            if score > best_score:
+                best_score = score
+                best_split = split
     return best_split
+
+
+def _build_column_tree(
+    items: list[_PageItem],
+    page_width: float,
+    *,
+    depth: int = 0,
+) -> _ColumnNode:
+    if depth >= 3 or len(items) < 4:
+        return _ColumnNode()
+    split = _detect_column_split(items, page_width)
+    if split is None:
+        return _ColumnNode()
+    tolerance = max(page_width * 0.015, 4.0)
+    left_items = [item for item in items if item.bbox[2] <= split + tolerance]
+    right_items = [item for item in items if item.bbox[0] >= split - tolerance]
+    if len(left_items) < 2 or len(right_items) < 2:
+        return _ColumnNode()
+    return _ColumnNode(
+        split=split,
+        left=_build_column_tree(left_items, page_width, depth=depth + 1),
+        right=_build_column_tree(right_items, page_width, depth=depth + 1),
+    )
+
+
+def _number_column_leaves(node: _ColumnNode, start: int = 0) -> int:
+    if node.split is None:
+        node.column_index = start
+        return start + 1
+    assert node.left is not None and node.right is not None
+    next_index = _number_column_leaves(node.left, start)
+    return _number_column_leaves(node.right, next_index)
+
+
+def _assign_column(
+    item: _PageItem,
+    node: _ColumnNode,
+    page_width: float,
+) -> int | None:
+    if node.split is None:
+        return node.column_index
+    tolerance = max(page_width * 0.015, 4.0)
+    bbox = item.bbox
+    crosses_split = bbox[0] < node.split - tolerance and bbox[2] > node.split + tolerance
+    if crosses_split:
+        return None
+    if node.left is not None and bbox[2] <= node.split + tolerance:
+        return _assign_column(item, node.left, page_width)
+    if node.right is not None and bbox[0] >= node.split - tolerance:
+        return _assign_column(item, node.right, page_width)
+    return None
 
 
 def _order_page_items(items: list[_PageItem], page_width: float) -> list[_PageItem]:
     if not items:
         return []
     lines = [item for item in items if item.kind == "line"]
-    split = _detect_column_split(lines, page_width)
-    if split is None:
+    if not lines:
+        for item in items:
+            item.column_index = 0
         return sorted(items, key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
 
-    tolerance = page_width * 0.02
-    full_width: list[_PageItem] = []
-    left_items: list[_PageItem] = []
-    right_items: list[_PageItem] = []
-    for item in items:
-        if item.kind == "table" or (item.bbox[0] < split - tolerance and item.bbox[2] > split + tolerance):
-            full_width.append(item)
-        elif item.bbox[2] <= split + tolerance:
-            left_items.append(item)
-        elif item.bbox[0] >= split - tolerance:
-            right_items.append(item)
-        else:
-            full_width.append(item)
+    tree = _build_column_tree(items, page_width)
+    if tree.split is None:
+        for item in items:
+            item.column_index = 0
+        return sorted(items, key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
 
-    left_items.sort(key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
-    right_items.sort(key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
-    full_width.sort(key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
+    column_count = _number_column_leaves(tree)
+    columns: dict[int, list[_PageItem]] = {index: [] for index in range(column_count)}
+    full_width: list[_PageItem] = []
+    for item in items:
+        column_index = _assign_column(item, tree, page_width)
+        item.column_index = column_index
+        if column_index is None:
+            full_width.append(item)
+        else:
+            columns[column_index].append(item)
+
+    def position_key(item: _PageItem) -> tuple[float, float]:
+        return (round(item.bbox[1], 1), round(item.bbox[0], 1))
+
+    for column_items in columns.values():
+        column_items.sort(key=position_key)
+    full_width.sort(key=position_key)
 
     if not full_width:
-        return [*left_items, *right_items]
+        return [
+            item
+            for column_index in sorted(columns)
+            for item in columns[column_index]
+        ]
 
     ordered: list[_PageItem] = []
-    remaining = [*left_items, *right_items]
     last_y = float("-inf")
     for boundary in full_width:
         boundary_y = (boundary.bbox[1] + boundary.bbox[3]) / 2.0
-        zone = [
-            item
-            for item in remaining
-            if last_y < (item.bbox[1] + item.bbox[3]) / 2.0 <= boundary_y
-        ]
-        zone_left = [item for item in zone if item in left_items]
-        zone_right = [item for item in zone if item in right_items]
-        ordered.extend(zone_left)
-        ordered.extend(zone_right)
+        for column_index in sorted(columns):
+            zone: list[_PageItem] = []
+            remaining: list[_PageItem] = []
+            for item in columns[column_index]:
+                center_y = (item.bbox[1] + item.bbox[3]) / 2.0
+                if last_y < center_y <= boundary_y:
+                    zone.append(item)
+                else:
+                    remaining.append(item)
+            ordered.extend(zone)
+            columns[column_index] = remaining
         ordered.append(boundary)
-        remaining = [item for item in remaining if item not in zone]
         last_y = boundary_y
-    if remaining:
-        ordered.extend([item for item in remaining if item in left_items])
-        ordered.extend([item for item in remaining if item in right_items])
+    for column_index in sorted(columns):
+        ordered.extend(columns[column_index])
     return ordered
 
 
@@ -235,6 +354,7 @@ def _extract_page_blocks(page: pymupdf.Page, page_number: int) -> tuple[list[Par
                     page_number=page_number,
                     bbox=item.bbox,
                     rows=item.rows,
+                    column_index=item.column_index,
                 )
             )
         else:
@@ -247,6 +367,7 @@ def _extract_page_blocks(page: pymupdf.Page, page_number: int) -> tuple[list[Par
                     is_bold=item.is_bold,
                     font_size=item.font_size,
                     bbox=item.bbox,
+                    column_index=item.column_index,
                 )
             )
     page_text = "\n".join(block.text for block in blocks).strip()
