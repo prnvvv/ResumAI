@@ -73,28 +73,41 @@ _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE_CANDIDATE_RE = re.compile(r"(?:\+?\d[\d\s().-]{6,}\d)")
 _GPA_RE = re.compile(r"(?:gpa|cgpa)\s*[:\-]?\s*(\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?)?)", re.I)
 _DEGREE_RE = re.compile(
-    r"\b(?:"
+    r"(?:\b(?:"
     r"(?:b|m)\.\s?(?:s|a|e|tech|sc|eng|com|ca|ed)\b\.?|"
     r"(?:b|m)\.?(?:tech|sc|ca|ba)\b|"
     r"ph\.?\s?d\b|doctor(?:ate)?|"
     r"bachelor(?:'s)?|master(?:'s)?|associate(?:'s)?|"
     r"higher\s+secondary|senior\s+secondary|intermediate|"
-    r"diploma|high school|secondary school|"
+    r"diploma|"
     r"class\s+(?:xii|x|12|10)\b|bba|mba|bca|mca"
-    r")",
+    r"))|(?<![A-Za-z])(?-i:BS|BA|BSc|BSC|BE|MS|MA|MSc|MSC|ME|BTech|MTech|BBA|MBA|BCA|MCA)(?![A-Za-z])",
     re.IGNORECASE,
 )
 _INSTITUTION_RE = re.compile(
-    r"\b(?:university|college|institute|institut|school|academy|polytechnic|iit|nit|iiit)\b",
+    r"\b(?:university|college|institute|institut|school|academy|polytechnic|"
+    r"iit|nit|iiit|vit|bits|srm|mit|manipal|amrita)\b",
     re.IGNORECASE,
 )
 _ROLE_RE = re.compile(
     r"\b(?:engineer|developer|programmer|intern|manager|analyst|designer|lead|consultant|"
     r"specialist|officer|coordinator|assistant|director|founder|co-founder|scientist|architect|"
     r"president|vice president|head|member|researcher|associate|executive|technician|editor|"
-    r"mentor|volunteer|contributor|chair|secretary|treasurer|representative|captain)\b",
+    r"mentor|volunteer|contributor|chair|secretary|treasurer|representative|captain|"
+    r"trainee|apprentice|undergrad|undergraduate|student)\b",
     re.IGNORECASE,
 )
+_INTERNSHIP_RE = re.compile(
+    r"\b(?:intern(?:ship)?|trainee|apprentice|co-?op|summer\s+analyst)\b",
+    re.IGNORECASE,
+)
+_LEADERSHIP_RE = re.compile(
+    r"\b(?:president|vice[- ]president|chair(?:person|man)?|secretary|treasurer|captain|"
+    r"lead|leader|head|director|coordinator|representative|member|founder|co-?founder|"
+    r"organizer|organiser|convener|governor|senator)\b",
+    re.IGNORECASE,
+)
+_LOCATION_WORDS = frozenset({"remote", "hybrid", "onsite", "on-site", "on site", "virtual", "in-person"})
 _TECH_KEYWORDS: tuple[str, ...] = (
     "Python",
     "Java",
@@ -330,6 +343,23 @@ def _dates_in(text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _date_text_in(text: str) -> str | None:
+    """Return the original date token/range substring for display metadata."""
+    for pattern in (_DATE_RANGE_RE, _SHORT_DATE_RANGE_RE, _SINGLE_DATE_RE):
+        match = pattern.search(text)
+        if match:
+            return re.sub(r"\s+", " ", match.group(0)).strip(" ,;|\u2013\u2014-")
+    return None
+
+
+def _line_has_date(text: str) -> bool:
+    return bool(
+        _DATE_RANGE_RE.search(text)
+        or _SHORT_DATE_RANGE_RE.search(text)
+        or _SINGLE_DATE_RE.search(text)
+    )
+
+
 def _strip_dates(text: str) -> str:
     cleaned = _DATE_RANGE_RE.sub(" ", text)
     cleaned = _SHORT_DATE_RANGE_RE.sub(" ", cleaned)
@@ -381,11 +411,19 @@ def _looks_like_role(text: str) -> bool:
 
 
 def _looks_like_org(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped or stripped[:1].islower():
+        return False
+    if stripped.endswith(".") and not re.search(
+        r"\b(?:inc|ltd|co|corp|llc|plc)\.$", stripped, re.IGNORECASE
+    ):
+        return False
     return bool(
         re.search(
             r"\b(?:company|corp(?:oration)?|inc|llc|ltd|limited|technologies|technology|labs?|"
             r"solutions|systems|services|bank|capital|ventures|studio|group|university|college|"
-            r"institute|foundation|analytics|engines|consulting|software|media|network|health)\b",
+            r"institute|foundation|analytics|engines|consulting|software|media|network|health|"
+            r"club|society|association|chapter|council|committee)\b",
             text,
             re.IGNORECASE,
         )
@@ -403,7 +441,30 @@ def _parse_header(header: str) -> tuple[str | None, str | None, str | None]:
     parts = _split_segments(clean)
     location: str | None = None
     if len(parts) >= 3:
-        location = parts[-1] if not _looks_like_role(parts[-1]) else None
+        if _looks_like_org(parts[0]) and not _looks_like_role(parts[0]):
+            candidate = ", ".join(parts[1:]).strip(" ,;|")
+            if _looks_like_location_remainder(candidate):
+                org, extracted = _split_org_location(clean)
+                return org, None, extracted or candidate
+        if _looks_like_role(parts[0]) and not _looks_like_org(parts[0]):
+            candidate = ", ".join(parts[2:]).strip(" ,;|")
+            if _looks_like_location_remainder(candidate):
+                location = candidate
+                parts = parts[:2]
+            else:
+                parts = parts[:2] if not _looks_like_org(parts[2]) else parts
+                if len(parts) >= 3:
+                    org, extracted_location = _split_org_location(parts[1])
+                    return org, parts[0], location or extracted_location
+                return parts[1], parts[0], location
+    if len(parts) >= 3:
+        location = (
+            parts[-1]
+            if not _looks_like_role(parts[-1])
+            and not _looks_like_org(parts[-1])
+            and _looks_like_location_remainder(parts[-1])
+            else None
+        )
         parts = parts[:-1] if location else parts
     if len(parts) >= 2:
         first, second = parts[0], parts[1]
@@ -447,6 +508,155 @@ def _split_org_location(org: str) -> tuple[str, str | None]:
     return pieces[0], candidate
 
 
+_LOCATION_REJECT_RE = re.compile(
+    r"\b(?:gpa|cgpa|score|percentage|percent|graduated|graduation|grad\.?|coursework|"
+    r"relevant|degree|bachelor|master|doctor|diploma|higher\s+secondary|senior\s+secondary|"
+    r"expected|present|current|ongoing|intern|internship|trainee|engineer|developer|"
+    r"analyst|manager|lead|president|member|secretary|treasurer|coordinator|director|"
+    r"founder|assistant|associate|consultant|specialist|officer|club|society|association|"
+    r"university|college|institute|school|academy|inc|llc|ltd|limited|corp|corporation|"
+    r"technologies|solutions|systems)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_location_remainder(text: str) -> bool:
+    """Return whether text left after stripping dates/roles looks like a location."""
+    cleaned = text.strip(" ,;:|\u2013\u2014-.")
+    if not cleaned or any(character.isdigit() for character in cleaned):
+        return False
+    if _LOCATION_REJECT_RE.search(cleaned) or has_contact_details(cleaned):
+        return False
+    if _DEGREE_RE.search(cleaned) or _INSTITUTION_RE.search(cleaned):
+        return False
+    if cleaned.lower() in _LOCATION_WORDS:
+        return True
+    words = [word.strip(".,'") for word in cleaned.split() if word.strip(".,'")]
+    if not 1 <= len(words) <= 5:
+        return False
+    if "," in cleaned:
+        return True
+    return all(
+        word[:1].isupper() or word.isupper() or word.lower() in {"of", "on", "the", "de", "la"}
+        for word in words
+    )
+
+
+def _location_from_metadata_text(text: str) -> str | None:
+    """Extract a location from a date/location metadata line such as 'May 2025 | Chennai, India'."""
+    remainder = _strip_dates(_strip_bullet(text))
+    if not remainder:
+        return None
+    for piece in re.split(r"\s*[|;•]\s*", remainder):
+        candidate = piece.strip(" ,;:|\u2013\u2014-.")
+        if not candidate:
+            continue
+        if _looks_like_location_remainder(candidate):
+            return candidate
+    return None
+
+
+def _line_is_pure_experience_metadata(text: str) -> bool:
+    """Detect standalone role/date/location annotation lines (never new entries)."""
+    stripped = _strip_bullet(text).strip()
+    if not stripped or not _line_has_date(stripped):
+        return False
+    remainder = _strip_dates(stripped).strip(" ,;:|\u2013\u2014-")
+    if not remainder:
+        return True
+    if _looks_like_location_remainder(remainder):
+        return True
+    pieces = [piece.strip() for piece in re.split(r"\s*\|\s*", remainder) if piece.strip()]
+    if len(pieces) == 1:
+        role_matches = list(_ROLE_RE.finditer(remainder))
+        role_at_end = bool(
+            role_matches and len(remainder) - role_matches[-1].end() <= 4
+        )
+        return bool(
+            "," not in remainder
+            and _looks_like_role(remainder)
+            and (not _looks_like_org(remainder) or role_at_end)
+        )
+    return all(
+        _looks_like_location_remainder(piece)
+        or (
+            _looks_like_role(piece)
+            and not _looks_like_org(piece)
+            and len(piece.split()) <= 6
+        )
+        for piece in pieces
+    )
+
+
+def _experience_metadata_parts(text: str) -> tuple[str | None, str | None]:
+    """Return (role, location) from a pure metadata annotation line."""
+    stripped = _strip_bullet(text).strip()
+    remainder = _strip_dates(stripped).strip(" ,;:|\u2013\u2014-")
+    if not remainder:
+        return None, None
+    location = _location_from_metadata_text(stripped)
+    if location is not None:
+        # Also keep an explicit role if the annotation is "Role | City, Country".
+        if "|" in remainder:
+            for piece in remainder.split("|"):
+                candidate = piece.strip(" ,;:-\u2013\u2014")
+                if (
+                    candidate
+                    and candidate != location
+                    and _looks_like_role(candidate)
+                    and not _looks_like_org(candidate)
+                    and len(candidate.split()) <= 6
+                ):
+                    return candidate, location
+        return None, location
+    role_matches = list(_ROLE_RE.finditer(remainder))
+    role_at_end = bool(
+        role_matches and len(remainder) - role_matches[-1].end() <= 4
+    )
+    if (
+        _looks_like_role(remainder)
+        and (not _looks_like_org(remainder) or role_at_end)
+        and len(remainder.split()) <= 8
+        and not any(marker in remainder for marker in (";",))
+    ):
+        return remainder, None
+    return None, None
+
+
+def _experience_entry_type(
+    role: str | None,
+    organization: str | None,
+    description: list[str],
+) -> str:
+    role_text = role or ""
+    if _INTERNSHIP_RE.search(role_text):
+        return "internship"
+    if _LEADERSHIP_RE.search(role_text):
+        return "leadership"
+    org_text = organization or ""
+    if re.search(
+        r"\b(?:club|society|association|chapter|council|committee|student\s+body)\b",
+        org_text,
+        re.IGNORECASE,
+    ):
+        return "leadership"
+    combined = " ".join(part for part in [role_text, *description] if part)
+    if _INTERNSHIP_RE.search(combined):
+        return "internship"
+    if _LEADERSHIP_RE.search(combined):
+        return "leadership"
+    return "employment"
+
+
+def _raw_date_display(text: str, start_date: str | None, end_date: str | None) -> str | None:
+    raw = _date_text_in(text)
+    if raw:
+        return raw
+    if start_date and end_date:
+        return f"{start_date} \u2013 {end_date}"
+    return end_date or start_date
+
+
 def _is_dash_bullet(line: str) -> bool:
     return bool(_DASH_BULLET_RE.match(line))
 
@@ -468,24 +678,43 @@ def _group_experience(lines: list[Any]) -> list[list[Any]]:
     current: list[Any] = []
     for line in lines:
         full = line.full_text
-        dash_bullet = _is_dash_bullet(line.text)
-        numbered = _is_numbered_entry(line.text) and not line.text.rstrip().endswith((".", "!", "?"))
-        start = (
+        text = line.text.strip()
+        cleaned = _strip_bullet(text)
+        dash_bullet = _is_dash_bullet(text)
+        metadata = _line_is_pure_experience_metadata(full)
+        if metadata and current:
+            current.append(line)
+            continue
+        numbered = _is_numbered_entry(text) and not cleaned.endswith((".", "!", "?"))
+        start = bool(
             _DATE_RANGE_RE.search(full)
             or _SHORT_DATE_RANGE_RE.search(full)
             or _SINGLE_DATE_RE.search(full)
         )
+        sentence_like = cleaned.endswith((".", "!", "?")) and not re.search(
+            r"\b(?:inc|ltd|co|corp|llc|plc)\.$", cleaned, re.IGNORECASE
+        )
+        pipe_header = bool(
+            re.search(r"\s\|\s|\s+at\s+|@", text, re.IGNORECASE)
+            and not sentence_like
+        )
         header_like = bool(
             not dash_bullet
-            and line.text
+            and cleaned
+            and not sentence_like
+            and not metadata
             and (
                 numbered
                 or start
-                or re.search(r"\s\|\s|\s+at\s+|@", line.text, re.IGNORECASE)
+                or pipe_header
                 or (
                     current
                     and any(_is_dash_bullet(item.text) for item in current)
-                    and (_looks_like_role(line.text) or _looks_like_org(line.text))
+                    and (
+                        _looks_like_role(cleaned)
+                        or _looks_like_org(cleaned)
+                        or _looks_like_location_remainder(cleaned)
+                    )
                 )
             )
         )
@@ -508,29 +737,63 @@ def _experience_entries(lines: list[Any], confidence: float) -> list[dict[str, A
         header_full = header.full_text
         rest = group[1:]
         organization, role, location = _parse_header(header_full)
-        start_date, end_date = _dates_in(header_full)
+        metadata_role: str | None = None
+        metadata_location: str | None = None
+        description_lines: list[str] = []
+        date_source = header_full
+        for line in rest:
+            if _line_is_pure_experience_metadata(line.full_text):
+                line_role, line_location = _experience_metadata_parts(line.full_text)
+                metadata_role = metadata_role or line_role
+                metadata_location = metadata_location or line_location
+                if not _dates_in(date_source)[0] and not _dates_in(date_source)[1]:
+                    date_source = line.full_text
+                continue
+            description_lines.append(_strip_bullet(line.text))
+        role = role or metadata_role
+        location = location or metadata_location
+        start_date, end_date = _dates_in(date_source)
         if start_date is None and end_date is None:
-            for line in rest:
+            for line in group:
                 start_date, end_date = _dates_in(line.full_text)
                 if start_date or end_date:
+                    date_source = line.full_text
                     break
+        # Location embedded in an organization string (for example
+        # "Acme Technologies, Pune, India") is handled by _parse_header.
+        if location is None and organization:
+            organization, extracted_location = _split_org_location(organization)
+            location = extracted_location
+        if (
+            organization
+            and _looks_like_role(organization)
+            and not _looks_like_org(organization)
+            and role is None
+        ):
+            role, organization = organization, None
+        if not description_lines and header.text.strip():
+            fallback = _strip_dates(_strip_bullet(header.text))
+            if fallback:
+                description_lines = [fallback]
         all_text = _full_text_group(group)
+        display_date = _raw_date_display(date_source, start_date, end_date)
+        if display_date is None and date_source != header_full:
+            display_date = _raw_date_display(header_full, start_date, end_date)
+        entry_type = _experience_entry_type(role, organization, description_lines)
         entry_conf = min(confidence, 0.94 if start_date or end_date else 0.8)
-        descriptions = [
-            _strip_bullet(line.text)
-            for line in rest
-            if line.text.strip()
-        ]
-        if not descriptions and header.text.strip():
-            descriptions = [_strip_dates(_strip_bullet(header.text))]
+        title = role or organization or _strip_bullet(header.text)
         entries.append(
             {
                 "organization": organization,
                 "role": role,
+                "title": title,
                 "location": location,
                 "start_date": start_date,
                 "end_date": end_date,
-                "description": descriptions,
+                "date": display_date,
+                "entry_type": entry_type,
+                "type": entry_type,
+                "description": description_lines,
                 "technologies": _extract_technologies(all_text),
                 "raw_text": _raw_group(group),
                 "confidence": round(entry_conf, 2),
@@ -539,126 +802,322 @@ def _experience_entries(lines: list[Any], confidence: float) -> list[dict[str, A
     return entries
 
 
+_EDUCATION_METADATA_RE = re.compile(
+    r"^\s*(?:gpa|cgpa|grade|score|percentage|marks|graduated|graduation|"
+    r"relevant\s+coursework|coursework|honou?rs?|distinction|thesis|"
+    r"expected\s+graduation|duration|location)\b",
+    re.IGNORECASE,
+)
+
+
+def _education_metadata_text(text: str) -> bool:
+    stripped = _strip_bullet(text).strip()
+    if not stripped:
+        return False
+    if _GPA_RE.search(stripped):
+        return True
+    if _DEGREE_RE.search(stripped):
+        return False
+    if _EDUCATION_METADATA_RE.match(stripped):
+        return True
+    if _line_has_date(stripped):
+        remainder = _strip_dates(stripped).strip(" ,;:|\u2013\u2014-.")
+        if not remainder or _looks_like_location_remainder(remainder):
+            return True
+    return False
+
+
+def _education_group_kind(text: str) -> str:
+    stripped = _strip_bullet(text).strip()
+    degree_match = _DEGREE_RE.search(stripped)
+    has_degree = bool(degree_match)
+    has_institution = bool(_INSTITUTION_RE.search(stripped))
+    if (
+        has_degree
+        and has_institution
+        and degree_match is not None
+        and degree_match.group(0).lower() in {"higher secondary", "senior secondary"}
+        and re.search(r"\b(?:school|college|university|institute|academy)\b", stripped, re.I)
+        and re.search(r"\b(?:school|college|university|institute|academy)\s*$", stripped, re.I)
+    ):
+        has_degree = False
+    if _is_dash_bullet(text) or _is_numbered_entry(text):
+        return "degree" if has_degree else "institution" if has_institution else "detail"
+    if has_degree and has_institution:
+        return "degree_institution"
+    if has_degree:
+        return "degree"
+    if has_institution:
+        return "institution"
+    if _education_metadata_text(stripped):
+        return "metadata"
+    return "detail"
+
+
+def _education_institution_and_location(text: str) -> tuple[str | None, str | None]:
+    """Extract an institution and a trailing city/campus location without merging."""
+
+    def clean_piece(piece: str) -> str:
+        return piece.strip(" ,;:|\u2013\u2014-.")
+
+    institution: str | None = None
+    location: str | None = None
+    stripped = _strip_dates(_strip_bullet(text))
+    pipe_segments = [clean_piece(segment) for segment in re.split(r"\s*[|;•]\s*", stripped)]
+    pipe_segments = [segment for segment in pipe_segments if segment]
+    for segment_index, segment in enumerate(pipe_segments):
+        if not _INSTITUTION_RE.search(segment):
+            continue
+        comma_pieces = [clean_piece(piece) for piece in segment.split(",")]
+        comma_pieces = [piece for piece in comma_pieces if piece]
+        inst_index = next(
+            (
+                index
+                for index, piece in enumerate(comma_pieces)
+                if _INSTITUTION_RE.search(piece)
+            ),
+            None,
+        )
+        if inst_index is not None:
+            institution = comma_pieces[inst_index]
+            trailing = [piece for piece in comma_pieces[inst_index + 1 :] if piece]
+            if trailing:
+                candidate = ", ".join(trailing)
+                if _looks_like_location_remainder(candidate):
+                    location = candidate
+        else:
+            institution = segment
+        trailing_pieces = (
+            comma_pieces[inst_index + 1 :] if inst_index is not None else []
+        )
+        for other in [*trailing_pieces, *pipe_segments[segment_index + 1 :]]:
+            if location is not None:
+                break
+            candidate = clean_piece(other)
+            if (
+                candidate
+                and not _GPA_RE.search(candidate)
+                and _looks_like_location_remainder(candidate)
+            ):
+                location = candidate
+        break
+    return institution, location
+
+
+def _education_degree_and_field(
+    degree_text: str,
+    institution: str | None,
+    location: str | None,
+) -> tuple[str | None, str | None]:
+    cleaned = _strip_dates(_strip_bullet(degree_text))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:|\u2013\u2014-")
+    if not cleaned:
+        return None, None
+    if institution:
+        base_institution = re.sub(r"\s*\([^)]*\)\s*$", "", institution).strip()
+        for value in (institution, base_institution):
+            if value:
+                cleaned = re.sub(re.escape(value), " ", cleaned, flags=re.IGNORECASE)
+    if location:
+        cleaned = re.sub(re.escape(location), " ", cleaned, flags=re.IGNORECASE)
+    # Prefer the segment containing the degree mark when a line also carries
+    # metadata columns such as GPA, institution or dates.
+    segments = [
+        part.strip(" ,;:|\u2013\u2014-")
+        for part in re.split(r"\s*[|•]\s*|\s{2,}", cleaned)
+        if part.strip(" ,;:|\u2013\u2014-")
+    ]
+    degree_segment = next(
+        (segment for segment in segments if _DEGREE_RE.search(segment)),
+        None,
+    )
+    if degree_segment is not None:
+        comma_parts = [
+            part.strip(" ,;:|\u2013\u2014-") for part in degree_segment.split(",")
+        ]
+        containing = next(
+            (part for part in comma_parts if _DEGREE_RE.search(part)),
+            degree_segment,
+        )
+        cleaned = containing
+        # Drop any trailing location-like comma fragment.
+        if "," in cleaned:
+            pieces = [piece.strip() for piece in cleaned.split(",") if piece.strip()]
+            kept: list[str] = []
+            for piece in pieces:
+                if kept and _looks_like_location_remainder(piece):
+                    continue
+                if _DEGREE_RE.search(piece) or " in " in piece.lower() or not kept:
+                    kept.append(piece)
+            cleaned = ", ".join(kept)
+    cleaned = re.sub(r"\s*\([^)]*\)", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;:|\u2013\u2014-")
+    degree_match = _DEGREE_RE.search(cleaned)
+    if not degree_match:
+        return None, None
+    degree_text_only = cleaned[degree_match.start() :].strip(" ,;:|\u2013\u2014-")
+    pieces = [
+        part.strip(" ,;:|\u2013\u2014-")
+        for part in re.split(r",|\||\bat\b", degree_text_only, maxsplit=1)
+        if part.strip(" ,;:|\u2013\u2014-")
+    ]
+    degree_name = pieces[0] if pieces else degree_text_only
+    field_of_study = pieces[1] if len(pieces) > 1 else None
+    if " in " in degree_name:
+        head, tail = degree_name.split(" in ", 1)
+        degree_name, field_of_study = head.strip(), tail.strip() or field_of_study
+    else:
+        prefix_match = re.match(
+            r"^((?:[bm]\.\s?(?:s|a|e|tech|sc|eng)|[bm]\.?(?:tech|sc|ca|ba)|"
+            r"(?-i:BS|BA|BSc|BSC|BE|MS|MA|MSc|MSC|ME|BTech|MTech|BBA|MBA|BCA|MCA)|"
+            r"ph\.?\s?d)\.?)\s+(.+)$",
+            degree_name,
+            re.IGNORECASE,
+        )
+        if prefix_match:
+            degree_name = prefix_match.group(1)
+            field_of_study = prefix_match.group(2).strip() or field_of_study
+    return degree_name or None, field_of_study or None
+
+
+def _education_location_in_lines(lines: list[Any]) -> str | None:
+    for line in lines:
+        for text in (line.text, *line.side_texts):
+            if not text or not _line_has_date(text):
+                continue
+            location = _location_from_metadata_text(text)
+            if location:
+                return location
+    for line in lines:
+        for text in (line.text, *line.side_texts):
+            remainder = _strip_dates(_strip_bullet(text))
+            if not remainder or _GPA_RE.search(remainder):
+                continue
+            for piece in re.split(r"\s*[|;•]\s*", remainder):
+                candidate = piece.strip(" ,;:|\u2013\u2014-.")
+                if (
+                    candidate
+                    and _looks_like_location_remainder(candidate)
+                    and not _INSTITUTION_RE.search(candidate)
+                ):
+                    return candidate
+    return None
+
+
 def _education_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     groups: list[list[Any]] = []
     current: list[Any] = []
     for line in lines:
-        text = line.text
-        is_degree = bool(_DEGREE_RE.search(text))
-        first_segment = text.split(",", 1)[0]
-        institution_only = bool(
-            _INSTITUTION_RE.search(text)
-            and not (
-                _DEGREE_RE.search(first_segment)
-                and not _INSTITUTION_RE.search(first_segment)
-            )
-        )
-        degree_entry = is_degree and not institution_only
-        bullet = _is_dash_bullet(text) or _is_numbered_entry(text)
+        full = line.full_text
+        kind = _education_group_kind(line.text)
         current_has_degree = any(_DEGREE_RE.search(item.text) for item in current)
         current_has_institution = any(_INSTITUTION_RE.search(item.text) for item in current)
-        if not bullet and current:
-            if institution_only:
-                new_entry = current_has_institution
-            elif degree_entry:
-                new_entry = current_has_degree or (
-                    not current_has_degree and not current_has_institution
-                )
+        if not current:
+            current = [line]
+            continue
+        if kind in {"degree_institution", "degree"}:
+            new_entry = current_has_degree and kind == "degree"
+            if kind == "degree_institution":
+                new_entry = current_has_degree or current_has_institution
+            if new_entry:
+                groups.append(current)
+                current = [line]
             else:
-                new_entry = False
+                current.append(line)
+        elif kind == "institution":
+            if current_has_institution:
+                groups.append(current)
+                current = [line]
+            elif current_has_degree or _education_metadata_text(full):
+                current.append(line)
+            else:
+                groups.append(current)
+                current = [line]
+        elif kind in {"metadata", "detail"}:
+            if _is_dash_bullet(line.text) or _is_numbered_entry(line.text):
+                groups.append(current)
+                current = [line]
+            else:
+                current.append(line)
         else:
-            new_entry = False
-        if new_entry:
-            groups.append(current)
-            current = [line]
-        elif current:
             current.append(line)
-        else:
-            current = [line]
     if current:
         groups.append(current)
+
     entries: list[dict[str, Any]] = []
     for group in groups:
         header = group[0]
-        header_text = header.text
         rest = group[1:]
         start_date, end_date = _dates_in(header.full_text)
+        date_source_text = header.full_text
         if start_date is None and end_date is None:
             for line in rest:
                 start_date, end_date = _dates_in(line.full_text)
                 if start_date or end_date:
+                    date_source_text = line.full_text
                     break
         all_text = _full_text_group(group)
-        clean_header = _strip_dates(_strip_bullet(header_text))
-        institution_name: str | None = None
-        institution_line = header_text if _INSTITUTION_RE.search(header_text) else None
-        if institution_line is None:
-            institution_line = next((line.text for line in rest if _INSTITUTION_RE.search(line.text)), None)
-        if institution_line is not None:
-            segments = _split_segments(_strip_dates(_strip_bullet(institution_line)))
-            inst_seg = next((seg for seg in segments if _INSTITUTION_RE.search(seg)), None)
-            institution_name = inst_seg or _strip_dates(_strip_bullet(institution_line)) or None
-        degree_line = header_text if _DEGREE_RE.search(header_text) else None
-        if degree_line is None:
-            degree_line = next((line.text for line in rest if _DEGREE_RE.search(line.text)), None)
-        degree_clean = (
-            _strip_dates(_strip_bullet(degree_line)) if degree_line is not None else clean_header
+        institution_name, institution_location = (None, None)
+        for line in group:
+            for candidate_text in (line.text, line.full_text):
+                if not _INSTITUTION_RE.search(candidate_text):
+                    continue
+                extracted_name, extracted_location = _education_institution_and_location(
+                    candidate_text
+                )
+                if extracted_name:
+                    institution_name = extracted_name
+                    institution_location = extracted_location
+                    break
+            if institution_name:
+                break
+        location = institution_location or _education_location_in_lines(group)
+        degree_line = next(
+            (line for line in group if _DEGREE_RE.search(line.text)),
+            None,
         )
-        degree_clean = re.sub(r"\s*\([^)]*\)", " ", degree_clean)
-        degree_clean = re.sub(r"\s+", " ", degree_clean).strip()
-        degree_match = _DEGREE_RE.search(degree_clean)
         degree_name: str | None = None
         field_of_study: str | None = None
-        if degree_match:
-            degree_text = degree_clean[degree_match.start() :]
-            if institution_name:
-                degree_text = re.sub(
-                    re.escape(institution_name), " ", degree_text, flags=re.IGNORECASE
-                )
-            degree_text = re.sub(r"\s+", " ", degree_text).strip(" ,;|-")
-            segments = [
-                part.strip(" ,;|-")
-                for part in re.split(r",|\||\bat\b", degree_text, maxsplit=1)
-                if part.strip(" ,;|-")
-            ]
-            degree_name = segments[0] if segments else degree_text
-            if len(segments) > 1:
-                field_of_study = segments[1]
-            elif " in " in degree_name:
-                head, tail = degree_name.split(" in ", 1)
-                degree_name, field_of_study = head.strip(), tail.strip()
-            else:
-                prefix_match = re.match(
-                    r"^((?:[bm]\.\s?(?:s|a|e|tech|sc|eng)|[bm]\.?(?:tech|sc|ca|ba)|"
-                    r"ph\.?\s?d)\.?)\s+(.+)$",
-                    degree_name,
-                    re.IGNORECASE,
-                )
-                if prefix_match:
-                    degree_name = prefix_match.group(1)
-                    field_of_study = prefix_match.group(2).strip() or None
+        if degree_line is not None:
+            degree_name, field_of_study = _education_degree_and_field(
+                degree_line.text,
+                institution_name,
+                location,
+            )
         gpa_match = _GPA_RE.search(all_text)
+        score_match = re.search(
+            r"\b(?:score|percentage|grade)\s*[:\-]?\s*(\d+(?:\.\d+)?\s*%?)",
+            all_text,
+            re.IGNORECASE,
+        )
         coursework = next(
             (
-                _strip_bullet(line.text).split(":", 1)[1].strip()
+                text.split(":", 1)[1].strip()
                 for line in group
-                if re.search(r"coursework|relevant courses", line.text, re.IGNORECASE)
-                and ":" in line.text
+                for text in [line.full_text]
+                if re.search(r"(?:relevant\s+)?coursework|relevant courses", text, re.IGNORECASE)
+                and ":" in text
             ),
             None,
         )
+        display_date = _raw_date_display(date_source_text, start_date, end_date)
         entries.append(
             {
                 "institution": institution_name,
                 "degree": degree_name,
                 "field_of_study": field_of_study,
+                "location": location,
                 "start_date": start_date,
                 "end_date": end_date,
                 "graduation_date": end_date,
+                "date": display_date,
                 "gpa": gpa_match.group(1).strip() if gpa_match else None,
+                "score": score_match.group(1).strip() if score_match else None,
                 "relevant_coursework": coursework,
                 "details": [
-                    _strip_bullet(line.full_text) for line in rest if line.full_text.strip()
+                    _strip_bullet(line.full_text).strip()
+                    for line in rest
+                    if line.full_text.strip()
                 ],
                 "raw_text": _raw_group(group),
                 "confidence": round(
@@ -781,10 +1240,13 @@ def _certification_entries(lines: list[Any], confidence: float) -> list[dict[str
         )
         entries.append(
             {
+                "entry_type": "certification",
+                "title": name or clean,
                 "name": name or clean,
                 "issuer": issuer,
                 "issue_date": issue_date,
                 "expiry_date": expiry_date,
+                "date": issue_date,
                 "credential_id": id_match.group(1) if id_match else None,
                 "credential_url": url_match.group(0) if url_match else None,
                 "raw_text": _raw_group(group),
