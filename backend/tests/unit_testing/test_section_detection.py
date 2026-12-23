@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from app.normalizers.resume_normalizer import normalize_document
+from app.normalizers.resume_normalizer import (
+    NormalizedSection,
+    _validate_extraction,
+    normalize_document,
+)
 from app.normalizers.section_entries import LineFeature, build_subsections, extract_entries
 from app.normalizers.section_taxonomy import (
     COMMON_SECTIONS,
@@ -29,6 +33,7 @@ from tests.conftest import (
     make_two_column_table_pdf,
 )
 from tests.fixtures.actual_resume import make_actual_like_resume_document
+from tests.fixtures.two_column_profile import make_two_column_profile_document
 
 
 @pytest.mark.parametrize(
@@ -1121,11 +1126,19 @@ def test_actual_like_resume_fixture_extracts_all_sections_entries_and_subsection
     assert work_entries[0]["role"] == "SDE Intern"
     assert work_entries[0]["location"] == "Pune, India"
     assert work_entries[0]["end_date"] == "2026"
+    assert work_entries[0]["entry_type"] == "internship"
     assert (work_entries[2]["start_date"], work_entries[2]["end_date"]) == ("2025", "2026")
     assert (work_entries[3]["role"], work_entries[3]["organization"]) == (
         "Data Science Lead",
         "Robotics Society",
     )
+    assert [entry["entry_type"] for entry in work_entries] == [
+        "internship",
+        "internship",
+        "leadership",
+        "leadership",
+        "leadership",
+    ]
 
     education_entries = normalized.sections[2].entries
     assert len(education_entries) == 2
@@ -1142,11 +1155,28 @@ def test_actual_like_resume_fixture_extracts_all_sections_entries_and_subsection
         "POLARIS \u2013 Agentic RAG Platform",
         "KRED \u2013 Financial Intelligence Platform",
         "AgroNome \u2013 Smart Agriculture Platform",
+        "AutCore",
+        "LLM-based SRE agent",
+    ]
+    assert [entry["group_title"] for entry in project_entries] == [
+        None,
+        None,
+        None,
+        "Additional Projects",
         "Additional Projects",
     ]
     assert project_entries[0]["technologies"] == ["LangGraph", "Groq", "ChromaDB"]
+    assert project_entries[1]["metadata"] == ["Vashisht Hackathon \u2013 1st Place"]
     assert project_entries[1]["achievements"] == ["Vashisht Hackathon \u2013 1st Place"]
+    assert project_entries[2]["metadata"] == ["Award: 6 Lakhs"]
     assert project_entries[2]["achievements"] == ["Award: 6 Lakhs"]
+    assert all(
+        "Vashisht Hackathon" not in line and "Award:" not in line
+        for entry in project_entries[1:3]
+        for line in entry["description"]
+    )
+    assert "Additional Projects" in project_entries[3]["raw_text"]
+    assert all(entry["description"] for entry in project_entries)
 
     skills_section = normalized.sections[4]
     assert [subsection["title"] for subsection in skills_section.subsections] == [
@@ -1171,14 +1201,19 @@ def test_actual_like_resume_fixture_extracts_all_sections_entries_and_subsection
     achievement_entries = normalized.sections[5].entries
     assert len(achievement_entries) == 7
     assert achievement_entries[0]["title"] == "Hackathons & Competitions"
+    assert achievement_entries[0]["entry_type"] == "award"
     assert achievement_entries[0]["date"] == "2025"
     assert "HackHub\u201925" in achievement_entries[0]["description"]
     assert "Pitchathon\u201924" in achievement_entries[0]["description"]
     assert achievement_entries[1]["title"] == "Patent Published"
+    assert achievement_entries[1]["entry_type"] == "patent"
+    assert achievement_entries[1]["identifier"] == "202541067987"
+    assert achievement_entries[1]["patent_number"] == "202541067987"
     assert achievement_entries[1]["date"] is None
     assert "Patent No: 202541067987" in achievement_entries[1]["description"]
     certifications = achievement_entries[2:]
     assert all(entry["entry_type"] == "certification" for entry in certifications)
+    assert all(entry["group_title"] == "Certifications" for entry in certifications)
     assert [(entry["name"], entry["issuer"]) for entry in certifications] == [
         ("Supervised ML: Regression & Classification", "Stanford"),
         ("Advanced ML Algorithms", "Stanford"),
