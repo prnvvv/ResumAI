@@ -5,10 +5,12 @@ from typing import Any
 from app.database.models import ResumeDocument
 from app.domain.errors import NotReadyError
 from app.domain.resume_status import ProcessingStatus
+from app.normalizers.section_taxonomy import COMMON_SECTIONS
 from app.schemas.resume_schema import (
     ExtractedPage,
     ExtractedSection,
     ExtractedTable,
+    ExtractedUnclassifiedContent,
     Extraction,
     ExtractionMetadata,
     FileMetadata,
@@ -23,16 +25,38 @@ def parsed_data_from_document(
     """Rehydrate the stored extraction JSON into validated response models."""
     data = document.parsed_data or {}
     metadata = document.extraction_metadata or {}
+    sections = [ExtractedSection.model_validate(item) for item in data.get("sections", [])]
     extraction = Extraction(
         raw_text=document.extracted_text or "",
         pages=[ExtractedPage.model_validate(item) for item in data.get("pages", [])],
-        sections=[ExtractedSection.model_validate(item) for item in data.get("sections", [])],
+        sections=sections,
         tables=[ExtractedTable.model_validate(item) for item in data.get("tables", [])],
+        unclassified_content=[
+            ExtractedUnclassifiedContent.model_validate(item)
+            for item in data.get("unclassified_content", [])
+        ],
     )
+    detected_sections = list(metadata.get("detected_sections", []))
+    if not detected_sections and sections:
+        seen: set[str] = set()
+        for section in sections:
+            canonical = section.canonical_name
+            if canonical and canonical != "unclassified" and canonical not in seen:
+                seen.add(canonical)
+                detected_sections.append(canonical)
+    detected_set = set(detected_sections)
+    missing_common_sections = list(metadata.get("missing_common_sections", []))
+    if "missing_common_sections" not in metadata:
+        missing_common_sections = [
+            canonical for canonical in COMMON_SECTIONS if canonical not in detected_set
+        ]
     extraction_metadata = ExtractionMetadata(
         warnings=list(metadata.get("warnings", [])),
         extraction_method=metadata.get("extraction_method"),
         processing_time_ms=metadata.get("processing_time_ms"),
+        detected_sections=detected_sections,
+        missing_common_sections=missing_common_sections,
+        candidate_headings=list(metadata.get("candidate_headings", [])),
     )
     return extraction, extraction_metadata
 
@@ -77,11 +101,16 @@ def build_integration_payload(document: ResumeDocument) -> dict[str, Any]:
         "raw_text": extraction.raw_text,
         "pages": [page.model_dump() for page in extraction.pages],
         "sections": [section.model_dump() for section in extraction.sections],
+        "unclassified_content": [
+            item.model_dump() for item in extraction.unclassified_content
+        ],
         "tables": [table.model_dump() for table in extraction.tables],
         "job_context": JobContext.model_validate(document.job_context or {}).model_dump(),
         "metadata": {
             "format": document.file_type,
             "page_count": document.page_count,
             "warnings": metadata.warnings,
+            "detected_sections": metadata.detected_sections,
+            "missing_common_sections": metadata.missing_common_sections,
         },
     }
