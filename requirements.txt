@@ -25,6 +25,8 @@ fastapi==0.168.4
     # via resumai-backend
 h11==0.16.0
     # via uvicorn
+httpx==0.29.0
+    # via resumai-backend
 httptools==0.9.0
     # via uvicorn
 idna==3.22

@@ -15,6 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.database.session import get_session_factory, init_database
 from app.domain.errors import AppError, error_payload
+from app.routers.analysis_router import router as analysis_router
 from app.routers.health_router import router as health_router
 from app.routers.resume_router import router as resume_router
 from app.services import resume_service
@@ -174,6 +175,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(resume_router, prefix=settings.api_v1_prefix)
+    app.include_router(analysis_router, prefix=settings.api_v1_prefix)
 
     return app
 
