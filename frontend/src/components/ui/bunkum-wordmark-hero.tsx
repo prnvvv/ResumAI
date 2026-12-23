@@ -147,7 +147,7 @@ const CSS =
   ".bkm-stk-keywords{left:21.7%;top:62%;width:clamp(78px,8vw,127px)}" +
   ".bkm-stk-keywords .bkm-cast__pose{transform:rotate(-2deg)}" +
   ".bkm-stk-keywords-char:hover,.bkm-stk-keywords-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pen{left:36.8%;top:9%;width:clamp(58px,5.8vw,92px)}" +
+  ".bkm-stk-pen{left:36.8%;top:3%;width:clamp(58px,5.8vw,92px)}" +
   ".bkm-stk-pen .bkm-cast__pose{transform:rotate(10deg)}" +
   ".bkm-stk-pen-char:hover,.bkm-stk-pen-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
   ".bkm-stk-pages{left:67.2%;top:4.5%;width:clamp(84px,8.4vw,133px)}" +
