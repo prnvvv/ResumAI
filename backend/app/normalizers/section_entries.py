@@ -1132,6 +1132,13 @@ def _parse_inline_certification(text: str, confidence: float) -> dict[str, Any] 
     }
 
 
+_ACHIEVEMENT_METADATA_PAREN_RE = re.compile(
+    r"\s*\((?=[^)]*(?:\d|:|\bno\.?\b|\bnumber\b|\bid\b))[^)]*\)\s*$",
+    re.IGNORECASE,
+)
+_APOSTROPHE_SHORT_YEAR_RE = re.compile(r"['\u2019](\d{2})(?!\d)")
+
+
 def _achievement_title(first_line: str) -> str:
     cleaned = _strip_dates(first_line)
     colon_index = cleaned.find(":")
@@ -1140,7 +1147,21 @@ def _achievement_title(first_line: str) -> str:
         prefix = cleaned[:colon_index].strip(" ,;|-\u2013\u2014")
         if prefix and len(prefix.split()) <= 6 and not any(ch.isdigit() for ch in prefix):
             return prefix
-    return cleaned
+    while True:
+        stripped = _ACHIEVEMENT_METADATA_PAREN_RE.sub("", cleaned).strip()
+        if stripped == cleaned:
+            break
+        cleaned = stripped
+    return cleaned or _strip_dates(first_line)
+
+
+def _apostrophe_short_years(text: str) -> list[str]:
+    """Return 4-digit years from apostrophe forms such as HackHub'25."""
+    years: list[str] = []
+    for match in _APOSTROPHE_SHORT_YEAR_RE.finditer(text):
+        short_year = int(match.group(1))
+        years.append(str(2000 + short_year if short_year < 50 else 1900 + short_year))
+    return years
 
 
 def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
@@ -1163,6 +1184,10 @@ def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, 
                     entries.append(parsed)
             continue
         start_date, end_date = _dates_in(text)
+        if start_date is None and end_date is None:
+            short_years = _apostrophe_short_years(text)
+            if short_years:
+                end_date = short_years[0]
         title = _achievement_title(first_line)
         entries.append(
             {
