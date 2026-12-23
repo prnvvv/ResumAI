@@ -84,9 +84,9 @@ export function stretchTargets(px: number | null, centres: number[], W: number, 
   return out
 }
 
-// ---- the resume: turns to look at the pointer, and idles round on its own
-export const LOOK_X = 28
-export const LOOK_Y = 180
+// ---- the resume: turns to look at the pointer, and idles gently
+export const LOOK_X = 18
+export const LOOK_Y = 22
 export const TAU_LOOK = 280
 export const SPIN = 24
 export const lookAt = (nx: number, ny: number) => ({ rx: -LOOK_X * Math.max(-1, Math.min(1, ny)), ry: LOOK_Y * Math.max(-1, Math.min(1, nx)) })
@@ -143,16 +143,16 @@ const CSS =
   /* Stickers positioned relative to .bkm-word (the wordmark box = letter reference) */
   ".bkm-stk{position:absolute;pointer-events:auto;transform:translate(-50%,-50%)}" +
   ".bkm-stk .bkm-cast__pose{transform-origin:50% 85%}" +
-  ".bkm-stk-brain{left:10.8%;top:22%;width:clamp(72px,7.5vw,118px)}" +
+  ".bkm-stk-brain{left:11%;top:28%;width:clamp(72px,7.5vw,118px)}" +
   ".bkm-stk-brain .bkm-cast__pose{transform:rotate(-4deg)}" +
   ".bkm-stk-brain-char:hover,.bkm-stk-brain-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
   ".bkm-stk-keywords{left:23.7%;top:32%;width:clamp(68px,7vw,110px)}" +
   ".bkm-stk-keywords .bkm-cast__pose{transform:rotate(-2deg)}" +
   ".bkm-stk-keywords-char:hover,.bkm-stk-keywords-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pen{left:36.6%;top:11.7%;width:clamp(58px,5.8vw,92px)}" +
+  ".bkm-stk-pen{left:36.8%;top:9%;width:clamp(58px,5.8vw,92px)}" +
   ".bkm-stk-pen .bkm-cast__pose{transform:rotate(10deg)}" +
   ".bkm-stk-pen-char:hover,.bkm-stk-pen-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pages{left:66.6%;top:7.2%;width:clamp(76px,7.6vw,120px)}" +
+  ".bkm-stk-pages{left:66%;top:4.5%;width:clamp(76px,7.6vw,120px)}" +
   ".bkm-stk-pages .bkm-cast__pose{transform:rotate(3deg)}" +
   ".bkm-stk-pages-char:hover,.bkm-stk-pages-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
   ".bkm-stk-bulb{left:81.1%;top:6.5%;width:clamp(56px,5.6vw,90px)}" +
@@ -255,7 +255,7 @@ const CSS =
   "@media (hover:hover) and (pointer:fine){.bkm-cursor{display:block}}" +
   ".bkm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
   "@media (max-width:1180px){.bkm-case{left:2px;top:4px;width:clamp(78px,9vw,112px)}.bkm-rae{right:2.5%;top:40%;width:clamp(80px,9.5vw,112px)}.bkm-jo{left:calc(50% - clamp(120px,21vw,180px) - 108px);top:54%;width:clamp(92px,11vw,132px)}}" +
-  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-stk-pages,.bkm-stk-pen,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:11%;top:22%;width:54px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
+  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-stk-pages,.bkm-stk-pen,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:11%;top:28%;width:54px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
   "@media (prefers-reduced-motion:reduce){.bkm-root *{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}}"
 
 const SIG =
@@ -362,10 +362,9 @@ export default function BunkumWordmarkHero({
         st.ry = approach(st.ry, look.ry, dt, TAU_LOOK)
         st.lookActive = true
       } else {
-        st.rx = approach(st.rx, -8, dt, 420)
+        st.rx = approach(st.rx, -6, dt, 420)
+        st.ry = approach(st.ry, Math.sin(now / 2200) * 10, dt, 420)
         st.lookActive = false
-        st.ry = st.ry + (SPIN * dt) / 1000
-        if (st.ry > 360000) st.ry -= 360000
       }
       busy = true
     }
