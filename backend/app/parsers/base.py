@@ -19,6 +19,7 @@ class ParsedBlock:
     font_size: float | None = None
     bbox: tuple[float, float, float, float] | None = None
     rows: list[list[str]] | None = None
+    column_index: int | None = None
 
 
 @dataclass(slots=True)
