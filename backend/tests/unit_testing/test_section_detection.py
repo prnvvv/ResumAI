@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.normalizers.resume_normalizer import normalize_document
-from app.normalizers.section_entries import extract_entries
+from app.normalizers.section_entries import LineFeature, build_subsections, extract_entries
 from app.normalizers.section_taxonomy import (
     COMMON_SECTIONS,
     SECTION_DEFINITIONS,
@@ -13,6 +13,7 @@ from app.normalizers.section_taxonomy import (
     match_heading_line,
     normalized_key,
 )
+from app.parsers.base import ParsedBlock, ParsedDocument, ParsedPage
 from app.parsers.docx_parser import DocxParser
 from app.parsers.pdf_parser import PdfParser
 from tests.conftest import (
@@ -823,3 +824,258 @@ def test_docx_layout_table_is_flattened_by_column_but_data_table_stays_table(
         ["Resume Parser", "Python, FastAPI"],
     ]
     assert "Resume Parser | Python, FastAPI" in data_normalized.raw_text
+
+
+def _synthetic_block(
+    text: str,
+    *,
+    y: float,
+    x: float = 36.0,
+    x1: float = 576.0,
+    font_size: float = 9.0,
+    bold: bool = False,
+    style: str | None = None,
+) -> ParsedBlock:
+    return ParsedBlock(
+        text=text,
+        kind="paragraph",
+        page_number=1,
+        style=style,
+        is_bold=bold,
+        font_size=font_size,
+        bbox=(x, y, x1, y + font_size * 1.1),
+        column_index=0,
+    )
+
+
+def _synthetic_document(blocks: list[ParsedBlock]) -> ParsedDocument:
+    return ParsedDocument(
+        format="pdf",
+        pages=[ParsedPage(page_number=1, text="")],
+        blocks=blocks,
+        extraction_method="synthetic",
+        page_count=1,
+        warnings=[],
+    )
+
+
+def test_combined_headings_are_canonicalized_while_separate_sections_stay_distinct() -> None:
+    assert canonical_for_heading("Work Experience & Leadership") == "work_experience"
+    assert canonical_for_heading("Work Experience and Leadership") == "work_experience"
+    assert canonical_for_heading("Leadership Experience") == "leadership_experience"
+    assert canonical_for_heading("Achievements & Certifications") == "achievements"
+    assert canonical_for_heading("Certifications & Achievements") == "achievements"
+    assert canonical_for_heading("Certifications") == "certifications"
+
+    document = _synthetic_document(
+        [
+            _synthetic_block("WORK EXPERIENCE & LEADERSHIP", y=70, font_size=12),
+            _synthetic_block(
+                "1. Hexaware Technologies, Chennai, India", y=90, x1=196, bold=True
+            ),
+            _synthetic_block("SDE Intern \u2013 2026", y=90, x=509),
+            _synthetic_block("Developed enterprise AI modules.", y=102),
+            _synthetic_block("ACHIEVEMENTS", y=130, font_size=12),
+            _synthetic_block("- Wasak Hackathon 1st Place (2024)", y=150),
+            _synthetic_block("- Patent Published (Patent No: 202541067987)", y=166),
+            _synthetic_block("CERTIFICATIONS", y=194, font_size=12),
+            _synthetic_block("AWS Certified Developer, Amazon Web Services (2022)", y=214),
+            _synthetic_block("Credential ID: ABC123456", y=226),
+            _synthetic_block("Certified Kubernetes Administrator | CNCF | 2023", y=242),
+        ]
+    )
+    normalized = normalize_document(document)
+    assert normalized.unclassified_content == []
+    assert [section.heading for section in normalized.sections] == [
+        "WORK EXPERIENCE & LEADERSHIP",
+        "ACHIEVEMENTS",
+        "CERTIFICATIONS",
+    ]
+    assert [section.canonical_name for section in normalized.sections] == [
+        "work_experience",
+        "achievements",
+        "certifications",
+    ]
+    work = normalized.sections[0]
+    assert len(work.entries) == 1
+    assert work.entries[0]["organization"] == "Hexaware Technologies"
+    assert work.entries[0]["role"] == "SDE Intern"
+    assert work.entries[0]["end_date"] == "2026"
+    achievements, certifications = normalized.sections[1], normalized.sections[2]
+    assert len(achievements.entries) == 2
+    assert achievements.entries[0]["date"] == "2024"
+    assert achievements.entries[1]["date"] is None
+    assert "202541067987" in achievements.entries[1]["description"]
+    assert len(certifications.entries) == 2
+    assert certifications.entries[0]["name"] == "AWS Certified Developer"
+    assert certifications.entries[0]["issuer"] == "Amazon Web Services"
+    assert certifications.entries[0]["issue_date"] == "2022"
+    assert certifications.entries[0]["credential_id"] == "ABC123456"
+    assert certifications.entries[1]["issuer"] == "CNCF"
+
+
+def test_education_attaches_school_line_to_preceding_degree_entry() -> None:
+    entries = extract_entries(
+        "education",
+        [
+            "Higher Secondary Education (Class XII)",
+            "Graduated May 2023",
+            "P.S. Senior Secondary School",
+            "Score: 97.2%",
+        ],
+        0.95,
+    )
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["institution"] == "P.S. Senior Secondary School"
+    assert entry["degree"] == "Higher Secondary Education"
+    assert entry["end_date"] == "May 2023"
+    assert entry["graduation_date"] == "May 2023"
+    assert "Score: 97.2%" in entry["details"]
+    assert "P.S. Senior Secondary School" in entry["details"]
+
+
+def test_header_preamble_extracts_name_contact_and_bare_profile_links() -> None:
+    document = _synthetic_document(
+        [
+            _synthetic_block("github.com/prnvvv", y=6.7, x=36, x1=107, font_size=8.97),
+            _synthetic_block("+91 80722 12612", y=12.9, x=514, x1=576, font_size=8.97),
+            _synthetic_block("PRANNAVAKHANTH", y=14.3, x=205, x1=407, font_size=24.79),
+            _synthetic_block(
+                "linkedin.com/in/prannavakhanth", y=19.6, x=36, x1=160, font_size=8.97
+            ),
+            _synthetic_block("Chennai, Tamil Nadu", y=25.8, x=498, x1=576, font_size=8.97),
+            _synthetic_block(
+                "leetcode.com/u/peter-parker", y=32.6, x=36, x1=144, font_size=8.97
+            ),
+            _synthetic_block(
+                "prannavakhanth12@gmail.com", y=38.8, x=458, x1=576, font_size=8.97
+            ),
+            _synthetic_block("Portfolio Website Link", y=45.5, x=36, x1=118, font_size=8.97),
+            _synthetic_block("WORK EXPERIENCE & LEADERSHIP", y=79, font_size=12),
+            _synthetic_block("Developed enterprise projects.", y=100),
+        ]
+    )
+    normalized = normalize_document(document)
+    assert normalized.unclassified_content == []
+    header = normalized.sections[0]
+    assert header.heading == "Header"
+    assert header.canonical_name == "contact_information"
+    entry = header.entries[0]
+    assert entry["name"] == "PRANNAVAKHANTH"
+    assert entry["email"] == "prannavakhanth12@gmail.com"
+    assert entry["phone"] == "+91 80722 12612"
+    assert entry["links"] == [
+        "github.com/prnvvv",
+        "linkedin.com/in/prannavakhanth",
+        "leetcode.com/u/peter-parker",
+    ]
+    assert normalized.sections[1].canonical_name == "work_experience"
+
+
+def test_projects_are_independent_entries_with_awards_dates_urls_and_optional_description() -> None:
+    lines = [
+        "1. POLARIS \u2013 Agentic RAG Platform",
+        "Engineered a platform with LangGraph, Groq, and ChromaDB.",
+        "2. KRED \u2013 AI-Powered Financial Platform",
+        "Vashisht Hackathon \u2013 1st Place",
+        "Designed financial risk tooling.",
+        "3. Portfolio \u2013 Personal Site https://example.com (2024)",
+        "4. Zeta \u2013 Empty Project",
+    ]
+    features = [
+        LineFeature(text=line) for line in lines
+    ]
+    # Side award shares the visual row with the KRED title.
+    features[2] = LineFeature(text=lines[2], page_number=1, bbox=(36, 30, 240, 40))
+    features[3] = LineFeature(text=lines[3], page_number=1, bbox=(458, 30, 576, 40))
+    features[0] = LineFeature(text=lines[0], page_number=1, bbox=(36, 10, 240, 20), is_bold=True)
+    features[1] = LineFeature(text=lines[1], page_number=1, bbox=(36, 20, 576, 30))
+    entries = extract_entries("projects", lines, 0.95, features=features)
+    assert [entry["title"] for entry in entries] == [
+        "POLARIS \u2013 Agentic RAG Platform",
+        "KRED \u2013 AI-Powered Financial Platform",
+        "Portfolio \u2013 Personal Site",
+        "Zeta \u2013 Empty Project",
+    ]
+    assert entries[0]["description"] == ["Engineered a platform with LangGraph, Groq, and ChromaDB."]
+    assert entries[0]["technologies"] == ["LangGraph", "Groq", "ChromaDB"]
+    assert entries[1]["description"] == ["Designed financial risk tooling."]
+    assert entries[1]["achievements"] == ["Vashisht Hackathon \u2013 1st Place"]
+    assert entries[1]["responsibilities"] == ["Designed financial risk tooling."]
+    assert entries[2]["url"] == "https://example.com"
+    assert entries[2]["end_date"] == "2024"
+    assert entries[3]["description"] == []
+    assert entries[3]["responsibilities"] == []
+
+
+def test_skills_languages_is_a_subsection_while_top_level_languages_stays_separate() -> None:
+    document = _synthetic_document(
+        [
+            _synthetic_block("SKILLS", y=70, font_size=12),
+            _synthetic_block("Languages", y=90, x=36, x1=90, bold=True),
+            _synthetic_block("Python, Java", y=90, x=150, x1=330),
+            _synthetic_block("Web Technologies", y=108, x=36, x1=150, bold=True),
+            _synthetic_block("React, CSS", y=108, x=150, x1=330),
+            _synthetic_block("LANGUAGES", y=150, font_size=12),
+            _synthetic_block("English (Native), Hindi (Fluent)", y=170),
+        ]
+    )
+    normalized = normalize_document(document)
+    assert normalized.unclassified_content == []
+    assert [section.canonical_name for section in normalized.sections] == [
+        "technical_skills",
+        "languages",
+    ]
+    skills, languages = normalized.sections
+    assert skills.heading == "SKILLS"
+    assert skills.subsections == [
+        {"title": "Languages", "items": ["Python", "Java"]},
+        {"title": "Web Technologies", "items": ["React", "CSS"]},
+    ]
+    assert languages.heading == "LANGUAGES"
+    assert [(item["name"], item["proficiency"]) for item in languages.entries] == [
+        ("English", "Native"),
+        ("Hindi", "Fluent"),
+    ]
+    skills_entries = extract_entries(
+        "technical_skills", ["Languages", "Python, SQL", "Tools", "Docker, Git"], 0.9
+    )
+    assert build_subsections("technical_skills", skills_entries) == [
+        {"title": "Languages", "items": ["Python", "SQL"]},
+        {"title": "Tools", "items": ["Docker", "Git"]},
+    ]
+
+
+def test_combined_achievements_certifications_splits_nested_certifications() -> None:
+    lines = [
+        "1. Hackathons & Competitions: 1st Place at HackHub\u201925 (IEEE & GitHub), Vashisht Hackathon 3.0. Special Recognition at Pitchathon\u201924.",
+        "2. Patent Published (Patent No: 202541067987)",
+        (
+            "3. Certifications: Supervised ML: Regression & Classification (Stanford), "
+            "Advanced ML Algorithms (Stanford), Machine Learning with Python (IBM), "
+            "Introduction to Generative AI (Google), AWS ML Foundations (AWS)."
+        ),
+    ]
+    entries = extract_entries("achievements", lines, 0.95)
+    assert len(entries) == 7
+    assert entries[0]["title"] == "Hackathons & Competitions"
+    assert entries[0]["date"] is None
+    assert entries[1]["title"] == "Patent Published (Patent No: 202541067987)"
+    assert entries[1]["date"] is None
+    assert [entry["name"] for entry in entries[2:]] == [
+        "Supervised ML: Regression & Classification",
+        "Advanced ML Algorithms",
+        "Machine Learning with Python",
+        "Introduction to Generative AI",
+        "AWS ML Foundations",
+    ]
+    assert [entry["issuer"] for entry in entries[2:]] == [
+        "Stanford",
+        "Stanford",
+        "IBM",
+        "Google",
+        "AWS",
+    ]
+    assert all(entry["entry_type"] == "certification" for entry in entries[2:])
+    assert all(entry["raw_text"] for entry in entries)
