@@ -1267,12 +1267,81 @@ _PROJECT_VERB_RE = re.compile(
     r"engineered|led|integrated|automated|trained|deployed)\b",
     re.IGNORECASE,
 )
+_PROJECT_GROUP_LABELS = frozenset(
+    {
+        "additional projects",
+        "other projects",
+        "more projects",
+        "other notable projects",
+        "additional personal projects",
+    }
+)
+_PROJECT_METADATA_PREFIX_RE = re.compile(
+    r"^\s*(?:awards?|achievements?|honou?rs?|recognitions?|prizes?|"
+    r"tech(?:nology)?\s+stack|stack|tools?|date|timeline|duration|"
+    r"(?:github|demo|live|project)\s+link|link)\s*[:\-\u2013\u2014]",
+    re.IGNORECASE,
+)
+_PROJECT_AWARD_RE = re.compile(
+    r"\b(?:award|winner|won|runner[- ]?up|finalist|shortlisted|selected|"
+    r"1st\s+place|2nd\s+place|3rd\s+place|first\s+place|second\s+place|third\s+place|"
+    r"best\s+[^,.;]{0,30}(?:award|project|paper|presentation)|"
+    r"top\s+\d+|medal|prize|honou?r|recognition)\b",
+    re.IGNORECASE,
+)
+_PROJECT_START_VERB_RE = re.compile(
+    r"^(?:led|developed|built|created|designed|engineered|implemented|"
+    r"published|launched|architected|maintained|automated|analy[sz]ed)\b",
+    re.IGNORECASE,
+)
+_PROJECT_SUBJECT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"^(?:led\s+the\s+development\s+of|developed|built|created|designed|"
+        r"engineered|implemented|published)\s+(?:an?\s+|the\s+)?"
+        r"(?P<subject>[^,.;\u2013\u2014]+?)(?=\s+(?:for|with|using|to|that|combining|and)\b|[,.;\u2013\u2014]|$)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:led\s+the\s+development\s+of)\s+(?P<subject>[A-Z][A-Za-z0-9._-]{1,40})",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _project_label(text: str) -> str | None:
+    clean = _strip_bullet(text).strip(" :").lower()
+    clean = re.sub(r"^\d+[.)]\s*", "", clean)
+    return "Additional Projects" if clean in _PROJECT_GROUP_LABELS else None
+
+
+def _looks_like_project_metadata(text: str) -> bool:
+    clean = _strip_bullet(text).strip()
+    if not clean or len(clean) > 180:
+        return False
+    if _PROJECT_METADATA_PREFIX_RE.match(clean):
+        return True
+    if clean.endswith((".", "!", "?")):
+        return False
+    if _PROJECT_AWARD_RE.search(clean) and len(clean.split()) <= 14:
+        return True
+    return bool(re.fullmatch(r"\(?(?:19|20)\d{2}\)?", clean))
+
+
+def _project_metadata_kind(text: str) -> str:
+    clean = _strip_bullet(text).strip()
+    if _PROJECT_AWARD_RE.search(clean) or re.match(
+        r"^(?:awards?|achievements?|honou?rs?|recognitions?|prizes?)\b",
+        clean,
+        re.IGNORECASE,
+    ):
+        return "award"
+    return "metadata"
 
 
 def _looks_like_project_title(line: Any, current: list[Any]) -> bool:
     text = line.text
     stripped = _strip_bullet(text)
-    if not stripped:
+    if not stripped or stripped[:1].islower() or _looks_like_project_metadata(text):
         return False
     numbered = _is_numbered_entry(text)
     dash_bullet = _is_dash_bullet(text)
@@ -1310,38 +1379,157 @@ def _group_projects(lines: list[Any]) -> list[list[Any]]:
     return groups
 
 
+def _project_subject_title(text: str, label: str) -> str:
+    for pattern in _PROJECT_SUBJECT_PATTERNS:
+        match = pattern.match(text.strip())
+        if match:
+            subject = match.group("subject").strip(" ,;:.-")
+            if subject and len(subject.split()) <= 8:
+                return subject
+    return label
+
+
+def _split_additional_projects_group(
+    group: list[Any],
+) -> list[tuple[str, list[Any]]]:
+    """Split a grouped Additional Projects entry only on unambiguous boundaries."""
+    label = "Additional Projects"
+    if not group:
+        return []
+    rest = group[1:]
+    segments: list[list[Any]] = []
+    current: list[Any] = []
+    previous_text = ""
+    for line in rest:
+        text = _strip_bullet(line.text).strip()
+        if _looks_like_project_metadata(text):
+            if current:
+                current.append(line)
+            continue
+        bullet_boundary = _is_dash_bullet(line.text) or _is_numbered_entry(line.text)
+        sentence_boundary = bool(
+            current
+            and previous_text.endswith((".", "!", "?"))
+            and _PROJECT_START_VERB_RE.match(text)
+        )
+        if current and (bullet_boundary or sentence_boundary):
+            segments.append(current)
+            current = [line]
+        else:
+            current.append(line)
+        if text:
+            previous_text = text
+    if current:
+        segments.append(current)
+    segments = [segment for segment in segments if any(item.text.strip() for item in segment)]
+    if len(segments) <= 1:
+        return [(label, group)]
+    return [
+        (_project_subject_title(_strip_bullet(segment[0].text), label), segment)
+        for segment in segments
+    ]
+
+
+def _project_entry_from_group(
+    group: list[Any],
+    confidence: float,
+    *,
+    title_override: str | None = None,
+    group_title: str | None = None,
+    raw_prefix: str = "",
+    include_header_in_description: bool = False,
+) -> dict[str, Any]:
+    header = group[0]
+    rest = group[1:]
+    header_text = header.text
+    start_date, end_date = _dates_in(header.full_text)
+    all_text = _full_text_group(group)
+    url_match = _URL_RE.search(all_text)
+    title_source = _strip_dates(_URL_RE.sub("", _strip_bullet(header_text)))
+    title_source = re.sub(r"\s+", " ", title_source).strip(" -\u2013\u2014|,;:")
+    metadata: list[str] = []
+    achievements: list[str] = []
+    if "|" in title_source and not include_header_in_description:
+        segments = [segment.strip() for segment in title_source.split("|") if segment.strip()]
+        kept_segments: list[str] = []
+        for segment in segments:
+            if kept_segments and _looks_like_project_metadata(segment):
+                metadata.append(segment)
+            else:
+                kept_segments.append(segment)
+        title_source = " | ".join(kept_segments)
+    for line in group:
+        for side in line.side_texts:
+            side_clean = side.strip()
+            if not side_clean:
+                continue
+            metadata.append(side_clean)
+            if _project_metadata_kind(side_clean) == "award":
+                achievements.append(side_clean)
+    description_lines: list[str] = []
+    description_source = [header, *rest] if include_header_in_description else rest
+    for line in description_source:
+        text = _strip_bullet(line.text).strip()
+        if not text:
+            continue
+        if _looks_like_project_metadata(text):
+            metadata.append(text)
+            if _project_metadata_kind(text) == "award":
+                achievements.append(text)
+            continue
+        description_lines.append(text)
+        if line.side_texts:
+            for side in line.side_texts:
+                side_clean = side.strip()
+                if side_clean and side_clean not in metadata:
+                    metadata.append(side_clean)
+    if start_date is None and end_date is None:
+        for line in group:
+            start_date, end_date = _dates_in(line.full_text)
+            if start_date or end_date:
+                break
+    title = title_override if title_override is not None else (title_source or header_text)
+    raw_text = _raw_group(group)
+    if raw_prefix:
+        raw_text = f"{raw_prefix}\n{raw_text}" if raw_text else raw_prefix
+    return {
+        "title": title,
+        "group_title": group_title,
+        "description": description_lines,
+        "metadata": list(dict.fromkeys(metadata)),
+        "technologies": _extract_technologies(all_text),
+        "start_date": start_date,
+        "end_date": end_date,
+        "date": _raw_date_display(header.full_text, start_date, end_date),
+        "url": url_match.group(0) if url_match else None,
+        "achievements": list(dict.fromkeys(achievements)),
+        "responsibilities": description_lines,
+        "raw_text": raw_text,
+        "confidence": round(min(confidence, 0.9 if title else 0.78), 2),
+    }
+
+
 def _project_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for group in _group_projects(lines):
         header = group[0]
-        rest = group[1:]
-        header_text = header.text
-        start_date, end_date = _dates_in(header.full_text)
-        all_text = _full_text_group(group)
-        url_match = _URL_RE.search(all_text)
-        title = _strip_dates(_URL_RE.sub("", _strip_bullet(header_text)))
-        title = re.sub(r"\s+", " ", title).strip(" -\u2013\u2014|,;:")
-        description_lines = [_strip_bullet(line.text) for line in rest if line.text.strip()]
-        achievements = [
-            side
-            for line in group
-            for side in line.side_texts
-            if side.strip()
-        ]
-        entries.append(
-            {
-                "title": title or header_text,
-                "description": description_lines,
-                "technologies": _extract_technologies(all_text),
-                "start_date": start_date,
-                "end_date": end_date,
-                "url": url_match.group(0) if url_match else None,
-                "achievements": achievements,
-                "responsibilities": description_lines,
-                "raw_text": _raw_group(group),
-                "confidence": round(min(confidence, 0.9 if title else 0.78), 2),
-            }
-        )
+        label = _project_label(header.text)
+        if label is not None and len(group) > 1:
+            split_segments = _split_additional_projects_group(group)
+            if len(split_segments) > 1:
+                for segment_index, (segment_title, segment) in enumerate(split_segments):
+                    entries.append(
+                        _project_entry_from_group(
+                            segment,
+                            confidence,
+                            title_override=segment_title,
+                            group_title=label,
+                            raw_prefix=header.all_raw_text if segment_index == 0 else "",
+                            include_header_in_description=True,
+                        )
+                    )
+                continue
+        entries.append(_project_entry_from_group(group, confidence))
     return entries
 
 
@@ -1353,100 +1541,131 @@ def _split_skill_values(values: str) -> list[str]:
     ]
 
 
+def _skill_value_line(text: str) -> bool:
+    stripped = _strip_bullet(text).strip()
+    if not stripped:
+        return False
+    if _is_dash_bullet(text) or _is_numbered_entry(text):
+        return True
+    if any(separator in stripped for separator in (",", ";", "•")):
+        return True
+    return len(stripped.split()) >= 2
+
+
+def _looks_like_skill_category(line: Any, next_line: Any | None) -> bool:
+    if line.side_texts or ":" in line.text:
+        return False
+    if _is_dash_bullet(line.text) or _is_numbered_entry(line.text):
+        return False
+    clean = _strip_bullet(line.text).strip()
+    if (
+        not clean
+        or len(clean) > 48
+        or len(clean.split()) > 5
+        or any(marker in clean for marker in (",", ";", "•", "|"))
+        or clean.endswith((".", "!", "?"))
+    ):
+        return False
+    if line.is_bold or clean.isupper():
+        return True
+    # Plain label followed by a distinct value line ("Languages" / "Python, SQL").
+    if next_line is not None:
+        next_clean = _strip_bullet(next_line.text).strip()
+        if (
+            next_clean
+            and (next_line.side_texts or _skill_value_line(next_line.text))
+            and "," in next_clean
+        ):
+            return len(clean.split()) <= 3
+    return False
+
+
 def _skill_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    current_value_column: float | None = None
+
+    def start_entry(
+        category: str | None,
+        raw_text: str,
+        *,
+        has_category: bool = True,
+    ) -> dict[str, Any]:
+        nonlocal current, current_value_column
+        entry: dict[str, Any] = {
+            "category": category,
+            "skills": [],
+            "raw_text": raw_text,
+            "confidence": round(
+                min(confidence, 0.92 if has_category and category else 0.86), 2
+            ),
+        }
+        entries.append(entry)
+        current = entry
+        current_value_column = None
+        return entry
+
     index = 0
     while index < len(lines):
         line = lines[index]
-        clean = _strip_bullet(line.text)
+        clean = _strip_bullet(line.text).strip()
         if not clean:
             index += 1
             continue
-        raw_parts = [line.all_raw_text]
         if line.side_texts:
-            category: str | None = clean.strip(" :") or None
-            values = " ".join(line.side_texts)
-            skills = _split_skill_values(values)
-            entry = {
-                "category": category,
-                "skills": skills,
-                "raw_text": "\n".join(raw_parts),
-                "confidence": round(min(confidence, 0.92), 2),
-            }
-            entries.append(entry)
-            # Wrapped value lines share the value column or follow a comma.
+            category = clean.strip(" :") or None
+            entry = start_entry(category, line.all_raw_text)
+            entry["skills"].extend(_split_skill_values(" ".join(line.side_texts)))
+            if line.bbox is not None:
+                current_value_column = line.bbox[2]
+            raw_parts = [line.all_raw_text]
             while index + 1 < len(lines):
                 next_line = lines[index + 1]
-                next_clean = _strip_bullet(next_line.text)
-                if next_line.side_texts or ":" in next_clean:
+                next_clean = _strip_bullet(next_line.text).strip()
+                if (
+                    not next_clean
+                    or next_line.side_texts
+                    or ":" in next_clean
+                    or _looks_like_skill_category(next_line, None)
+                ):
                     break
                 same_value_column = bool(
-                    next_line.bbox is not None
-                    and line.bbox is not None
-                    and next_line.bbox[0] > line.bbox[2] + 8
+                    current_value_column is not None
+                    and next_line.bbox is not None
+                    and next_line.bbox[0] > current_value_column - 8
                 )
                 previous_comma = bool(
-                    entries[-1]["skills"] and values.rstrip().endswith((",", ";"))
+                    entry["skills"]
+                    and raw_parts
+                    and raw_parts[-1].rstrip().endswith((",", ";"))
                 )
                 if not same_value_column and not previous_comma:
                     break
-                skills = _split_skill_values(next_clean)
-                entries[-1]["skills"].extend(skills)
-                entries[-1]["raw_text"] += "\n" + next_line.all_raw_text
-                values = next_clean
+                entry["skills"].extend(_split_skill_values(next_clean))
+                raw_parts.append(next_line.all_raw_text)
+                entry["raw_text"] = "\n".join(raw_parts)
                 index += 1
             index += 1
             continue
-        if ":" in clean:
+        if ":" in clean and not _is_dash_bullet(line.text) and not _is_numbered_entry(line.text):
             category, values = clean.split(":", 1)
             category = category.strip() or None
-            skills = _split_skill_values(values)
-            entries.append(
-                {
-                    "category": category,
-                    "skills": skills,
-                    "raw_text": line.all_raw_text,
-                    "confidence": round(min(confidence, 0.92 if category else 0.86), 2),
-                }
-            )
+            entry = start_entry(category, line.all_raw_text)
+            entry["skills"].extend(_split_skill_values(values))
             index += 1
             continue
-        label_like = (
-            len(clean) <= 40
-            and len(clean.split()) <= 4
-            and "," not in clean
-            and ";" not in clean
-            and not clean.endswith((".", "!", "?"))
-        )
-        if label_like and index + 1 < len(lines):
-            next_line = lines[index + 1]
-            next_clean = _strip_bullet(next_line.text)
-            next_label_like = (
-                len(next_clean) <= 40
-                and len(next_clean.split()) <= 4
-                and "," not in next_clean
-                and ";" not in next_clean
-                and ":" not in next_clean
-            )
-            if next_clean and not next_label_like:
-                entries.append(
-                    {
-                        "category": clean,
-                        "skills": _split_skill_values(" ".join([next_clean, *next_line.side_texts])),
-                        "raw_text": f"{line.all_raw_text}\n{next_line.all_raw_text}",
-                        "confidence": round(min(confidence, 0.92), 2),
-                    }
-                )
-                index += 2
-                continue
-        entries.append(
-            {
-                "category": None,
-                "skills": _split_skill_values(clean),
-                "raw_text": line.all_raw_text,
-                "confidence": round(min(confidence, 0.86), 2),
-            }
-        )
+        next_line = lines[index + 1] if index + 1 < len(lines) else None
+        if _looks_like_skill_category(line, next_line):
+            start_entry(clean, line.all_raw_text)
+            index += 1
+            continue
+        # Values and wrapped continuation lines belong to the active category.
+        if current is None:
+            current = start_entry(None, line.all_raw_text, has_category=False)
+        else:
+            current["raw_text"] = f"{current['raw_text']}\n{line.all_raw_text}"
+        values_text = " ".join([clean, *line.side_texts])
+        current["skills"].extend(_split_skill_values(values_text))
         index += 1
     return entries
 
@@ -1556,7 +1775,12 @@ def _split_top_level_items(text: str) -> list[str]:
     return parts
 
 
-def _parse_inline_certification(text: str, confidence: float) -> dict[str, Any] | None:
+def _parse_inline_certification(
+    text: str,
+    confidence: float,
+    *,
+    group_title: str | None = None,
+) -> dict[str, Any] | None:
     raw = re.sub(r"\s+", " ", _strip_bullet(text)).strip(" .;")
     if not raw:
         return None
@@ -1583,10 +1807,13 @@ def _parse_inline_certification(text: str, confidence: float) -> dict[str, Any] 
     issue_date = start_date or end_date
     return {
         "entry_type": "certification",
+        "group_title": group_title,
+        "title": clean_name,
         "name": clean_name,
         "issuer": issuer,
         "issue_date": issue_date,
         "expiry_date": end_date if start_date else None,
+        "date": issue_date,
         "credential_id": id_match.group(1) if id_match else None,
         "credential_url": url_match.group(0) if url_match else None,
         "raw_text": raw,
@@ -1626,6 +1853,42 @@ def _apostrophe_short_years(text: str) -> list[str]:
     return years
 
 
+def _achievement_entry_type(title: str, text: str) -> str:
+    combined = f"{title} {text}"
+    if re.search(
+        r"\bpatent(?:s|ed)?\b|patent\s*(?:no\.?|number|#)",
+        combined,
+        re.IGNORECASE,
+    ):
+        return "patent"
+    if re.search(
+        r"\b(?:award(?:ed)?|awards?|won|winner|runner[- ]?up|finalist|medal|prize|"
+        r"hackathon|scholarship|rank(?:ed)?|1st|2nd|3rd|first\s+place|second\s+place|"
+        r"third\s+place|special\s+recognition|honou?r(?:ed|s)?|distinction)\b",
+        combined,
+        re.IGNORECASE,
+    ):
+        return "award"
+    return "achievement"
+
+
+def _achievement_identifier(text: str) -> str | None:
+    match = re.search(
+        r"\bpatent\s*(?:no\.?|number|#)\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9./-]{3,})",
+        text,
+        re.IGNORECASE,
+    )
+    if match:
+        return match.group(1).strip(".,;")
+    match = re.search(
+        r"\b(?:application|publication|grant)\s*(?:no\.?|number|#)\s*[:\-]?\s*"
+        r"([A-Za-z0-9][A-Za-z0-9./-]{3,})",
+        text,
+        re.IGNORECASE,
+    )
+    return match.group(1).strip(".,;") if match else None
+
+
 def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for item in _split_bullet_items(lines):
@@ -1641,7 +1904,9 @@ def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, 
             rest_parts.extend(_strip_bullet(line.full_text) for line in item[1:])
             certification_text = re.sub(r"\s+", " ", " ".join(rest_parts)).strip()
             for segment in _split_top_level_items(certification_text):
-                parsed = _parse_inline_certification(segment, confidence)
+                parsed = _parse_inline_certification(
+                    segment, confidence, group_title="Certifications"
+                )
                 if parsed is not None:
                     entries.append(parsed)
             continue
@@ -1651,14 +1916,20 @@ def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, 
             if short_years:
                 end_date = short_years[0]
         title = _achievement_title(first_line)
+        entry_type = _achievement_entry_type(title, text)
+        identifier = _achievement_identifier(text)
         entries.append(
             {
+                "entry_type": entry_type,
+                "type": entry_type,
                 "title": title or first_line or text,
                 "description": text,
                 "date": end_date or start_date,
                 "start_date": start_date,
                 "end_date": end_date,
                 "awarding_organization": _achievement_organization(text),
+                "identifier": identifier,
+                "patent_number": identifier if entry_type == "patent" else None,
                 "technologies": _extract_technologies(text),
                 "raw_text": raw_text,
                 "confidence": round(min(confidence, 0.82), 2),
@@ -1741,19 +2012,194 @@ def _contact_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]
     ]
 
 
+def _coursework_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for line in lines:
+        clean = _strip_bullet(line.text).strip()
+        if not clean:
+            continue
+        for course in [
+            part.strip(" .;:|\u2013\u2014-")
+            for part in re.split(r"\s*[;,•|]\s*", clean)
+            if part.strip(" .;:|\u2013\u2014-")
+        ]:
+            entries.append(
+                {
+                    "title": course,
+                    "name": course,
+                    "course": course,
+                    "raw_text": line.all_raw_text,
+                    "confidence": round(min(confidence, 0.88), 2),
+                }
+            )
+    return entries
+
+
+_CLUB_ORG_RE = re.compile(
+    r"\b(?:club|society|association|chapter|council|committee|union|organization|"
+    r"organisation|community|federation|forum|chapter)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_club_organization(text: str) -> bool:
+    clean = _strip_bullet(text).strip()
+    if not clean or clean[:1].islower() or clean.endswith((".", "!", "?")):
+        return False
+    return bool(_CLUB_ORG_RE.search(clean)) or _looks_like_org(clean)
+
+
+def _extracurricular_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    groups: list[list[Any]] = []
+    current: list[Any] = []
+    for line in lines:
+        clean = _strip_bullet(line.text).strip()
+        if not clean:
+            continue
+        bullet = _is_dash_bullet(line.text) or _is_numbered_entry(line.text)
+        org_like = _looks_like_club_organization(clean)
+        role_like = _looks_like_role(clean)
+        current_has_org = any(
+            _looks_like_club_organization(_strip_bullet(item.text))
+            for item in current
+        )
+        current_has_role = any(
+            _looks_like_role(_strip_bullet(item.text))
+            and not _looks_like_club_organization(_strip_bullet(item.text))
+            for item in current
+        )
+        if not current:
+            current = [line]
+        elif (
+            bullet
+            or (org_like and current_has_org and (current_has_role or role_like))
+            or (org_like and current_has_org and len(current) >= 2)
+        ):
+            groups.append(current)
+            current = [line]
+        else:
+            current.append(line)
+    if current:
+        groups.append(current)
+    entries: list[dict[str, Any]] = []
+    for group in groups:
+        all_text = _full_text_group(group)
+        if not any(item.text.strip() for item in group):
+            continue
+        organization: str | None = None
+        role: str | None = None
+        descriptions: list[str] = []
+        for item in group:
+            clean = _strip_bullet(item.text).strip()
+            if not clean:
+                continue
+            org_like = _looks_like_club_organization(clean)
+            role_like = _looks_like_role(clean)
+            if org_like and role_like and ("," in clean or "|" in clean):
+                parsed_org, parsed_role, _ = _parse_header(clean)
+                organization = organization or parsed_org
+                role = role or parsed_role
+                if not organization and not role:
+                    organization = clean
+            elif org_like:
+                if organization is None:
+                    parsed_org, parsed_role, _ = _parse_header(clean)
+                    if parsed_role and parsed_org:
+                        organization = parsed_org
+                        role = role or parsed_role
+                    else:
+                        organization = clean
+                else:
+                    descriptions.append(clean)
+            elif role_like and role is None:
+                role = clean
+            elif organization is None:
+                parsed_org, parsed_role, _ = _parse_header(clean)
+                organization = parsed_org or clean
+                role = role or parsed_role
+            else:
+                descriptions.append(clean)
+        start_date, end_date = _dates_in(all_text)
+        role_value = role or ""
+        entry_type = (
+            "leadership"
+            if re.search(
+                r"\b(?:president|vice[- ]president|chair(?:person|man)?|secretary|"
+                r"treasurer|captain|lead|leader|head|director|coordinator|governor|"
+                r"convener|representative|founder|co-?founder|member)\b",
+                role_value,
+                re.IGNORECASE,
+            )
+            else "extracurricular"
+        )
+        entries.append(
+            {
+                "organization": organization,
+                "role": role,
+                "title": role or organization or _strip_bullet(group[0].text),
+                "entry_type": entry_type,
+                "type": entry_type,
+                "start_date": start_date,
+                "end_date": end_date,
+                "date": _raw_date_display(all_text, start_date, end_date),
+                "description": descriptions,
+                "raw_text": _raw_group(group),
+                "confidence": round(
+                    min(confidence, 0.9 if organization and role else 0.8), 2
+                ),
+            }
+        )
+    return entries
+
+
 def build_subsections(
     canonical_name: str, entries: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Build lightweight subsection groups for category-based sections."""
-    if canonical_name != "technical_skills":
-        return []
-    subsections: list[dict[str, Any]] = []
-    for entry in entries:
-        title = entry.get("category")
-        items = entry.get("skills")
-        if isinstance(title, str) and title and isinstance(items, list) and items:
-            subsections.append({"title": title, "items": list(items)})
-    return subsections
+    if canonical_name == "technical_skills":
+        subsections: list[dict[str, Any]] = []
+        for entry in entries:
+            title = entry.get("category")
+            items = entry.get("skills")
+            if isinstance(title, str) and title and isinstance(items, list) and items:
+                subsections.append({"title": title, "items": list(items)})
+        return subsections
+    if canonical_name == "achievements":
+        certifications = [
+            entry
+            for entry in entries
+            if entry.get("entry_type") == "certification"
+        ]
+        others = [
+            entry
+            for entry in entries
+            if entry.get("entry_type") != "certification"
+        ]
+        if not certifications or not others:
+            return []
+        achievement_titles = [
+            str(entry.get("title") or entry.get("description") or "").strip()
+            for entry in others
+            if str(entry.get("title") or entry.get("description") or "").strip()
+        ]
+        certification_names = [
+            str(entry.get("name") or entry.get("title") or "").strip()
+            for entry in certifications
+            if str(entry.get("name") or entry.get("title") or "").strip()
+        ]
+        return [
+            {
+                "title": "Achievements",
+                "items": achievement_titles,
+                "entries": others,
+            },
+            {
+                "title": "Certifications",
+                "items": certification_names,
+                "entries": certifications,
+            },
+        ]
+    return []
 
 
 def extract_entries(
@@ -1783,6 +2229,10 @@ def extract_entries(
         return _project_entries(records, confidence)
     if canonical_name == "technical_skills":
         return _skill_entries(records, confidence)
+    if canonical_name == "coursework":
+        return _coursework_entries(records, confidence)
+    if canonical_name == "extracurricular_activities":
+        return _extracurricular_entries(records, confidence)
     if canonical_name == "achievements":
         return _achievement_entries(records, confidence)
     if canonical_name == "professional_summary":
