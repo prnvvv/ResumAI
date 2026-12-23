@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react"
-import BunkumWordmarkHeroDemo from "@/components/ui/demo"
+import { lazy, Suspense, useEffect, useState } from "react"
+import LandingPage from "@/pages/landing/LandingPage"
 import { isAuthPath } from "@/pages/auth/router"
 
 const AuthApp = lazy(() => import("@/pages/auth/AuthApp"))
@@ -10,8 +10,18 @@ function normalizePath(pathname: string): string {
   return trimmed === "" ? "/" : trimmed
 }
 
+function readPath(): string {
+  return normalizePath(window.location.pathname)
+}
+
 export default function App() {
-  const path = normalizePath(window.location.pathname)
+  const [path, setPath] = useState(readPath)
+
+  useEffect(() => {
+    const sync = () => setPath(readPath())
+    window.addEventListener("popstate", sync)
+    return () => window.removeEventListener("popstate", sync)
+  }, [])
 
   if (path === "/upload") {
     return (
@@ -22,7 +32,7 @@ export default function App() {
   }
 
   if (!isAuthPath(path)) {
-    return <BunkumWordmarkHeroDemo />
+    return <LandingPage />
   }
   return (
     <Suspense fallback={null}>
