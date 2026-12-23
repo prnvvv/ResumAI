@@ -465,10 +465,23 @@ Non-fatal extraction warnings (status still `completed`):
 
 - `raw_text`: normalized extracted text (`\n` line breaks, collapsed intra-line whitespace).
 - `pages`: list of `{page_number, text}` (empty for DOCX).
-- `sections`: list of `{heading, content, page_number}` groups detected from common resume
+- `sections`: list of
+  `{heading, content, page_number, canonical_name, entries, subsections, raw_text,
+  page_start, page_end, detection_method, confidence}` groups detected from common resume
   headings (summary, experience, education, skills, projects, certifications, achievements, etc.)
   and bold/heading styles. Text before the first heading is stored under `Header`. Headings without
   content keep an empty `content`.
+  - Original headings and canonical names are both preserved. Combined headings map to one
+    canonical section (for example `WORK EXPERIENCE & LEADERSHIP` -> `work_experience`), while
+    standalone `Leadership`, `Achievements`, and `Certifications` stay distinct.
+  - `entries` contains deterministic, best-effort structured records extracted from the section
+    text; `raw_text` always preserves the source text for traceability.
+  - `subsections` captures nested groups such as bold skill categories under `SKILLS`
+    (`Languages`, `Web Frameworks`, ...) without turning them into top-level sections.
+  - Inline nested certifications inside a combined `Achievements & Certifications` section are
+    split into independent entries with `entry_type: "certification"`, a `name`, and an `issuer`
+    when parseable; achievement metadata parentheticals (for example `(Patent No: ...)`) stay in
+    the description and raw text while the entry title stays clean.
 - `tables`: list of `{page_number, rows}` (PDF tables when detectable; DOCX tables always
   preserved). DOCX table rows are also appended to `raw_text` as `cell | cell` lines so no text is
   lost.
