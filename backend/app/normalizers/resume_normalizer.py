@@ -6,6 +6,7 @@ from typing import Any
 
 from app.normalizers.section_entries import (
     extract_entries,
+    has_contact_details,
     heuristic_section_for_line,
 )
 from app.normalizers.section_taxonomy import (
@@ -18,7 +19,8 @@ from app.parsers.base import ParsedBlock, ParsedDocument
 
 _WHITESPACE = re.compile(r"\s+")
 _SENTENCE_END = re.compile(r"[.!?]$")
-_MAX_HEADING_LENGTH = 72
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_MAX_HEADING_LENGTH = 96
 _ACTION_CONTINUATION_RE = re.compile(
     r"^(?:built|developed|implemented|designed|created|led|managed|improved|optimized|"
     r"reduced|increased|automated|maintained|collaborated|coordinated|organized|"
@@ -28,6 +30,18 @@ _ACTION_CONTINUATION_RE = re.compile(
     re.IGNORECASE,
 )
 _BULLET_START = re.compile(r"^\s*(?:[-\u2013\u2014•*●○▪▫](?:\s+|$)|(?:\d+|[a-z])[.)]\s+)", re.I)
+_HEADER_TITLE_RE = re.compile(
+    r"\b(?:engineer|developer|programmer|scientist|analyst|designer|architect|"
+    r"administrator|consultant|intern|student|researcher|manager|lead|director|"
+    r"specialist|coordinator|associate|assistant|fellow|scholar|undergraduate|"
+    r"graduate|candidate|professional|technologist|strategist|educator|founder|"
+    r"co-founder|owner|officer|executive|technician|writer|editor|instructor|"
+    r"mentor|tutor)\b",
+    re.IGNORECASE,
+)
+_NON_NAME_PARTICLES = frozenset(
+    {"de", "del", "della", "der", "di", "da", "dos", "van", "von", "bin", "al", "el", "la", "le"}
+)
 _EXPERIENCE_LIKE = frozenset(
     {
         "work_experience",
@@ -80,6 +94,7 @@ class _Element:
     font_size: float | None = None
     bbox: tuple[float, float, float, float] | None = None
     rows: list[list[str]] | None = None
+    column_index: int | None = None
 
 
 @dataclass(slots=True)
@@ -122,8 +137,6 @@ def _match_single_heading(element: _Element) -> _DetectedHeading | None:
     cleaned = clean_heading_text(element.text)
     if not cleaned or len(cleaned) > _MAX_HEADING_LENGTH:
         return None
-    if _SENTENCE_END.search(cleaned):
-        return None
     matched = match_heading_line(cleaned)
     if matched is None:
         return None
@@ -152,7 +165,7 @@ def _can_merge_heading_parts(first: _Element, second: _Element) -> bool:
     second_text = clean_heading_text(second.text)
     if not first_text or not second_text:
         return False
-    if first_text.endswith((".", ",", ";")) or second_text.endswith((".", ",", ";")):
+    if first_text.endswith((",", ";")) or second_text.endswith((",", ";")):
         return False
     if len(first_text) > 44 or len(second_text) > 44:
         return False
@@ -162,6 +175,22 @@ def _can_merge_heading_parts(first: _Element, second: _Element) -> bool:
         return True
     # Short title-cased fragments such as "Positions" / "of" / "Responsibility".
     return len(first_text.split()) <= 3 and len(second_text.split()) <= 3
+
+
+def _heading_parts_adjacent(first: _Element, second: _Element) -> bool:
+    if first.page_number != second.page_number:
+        return False
+    if first.column_index != second.column_index:
+        return False
+    if first.bbox is not None and second.bbox is not None:
+        gap = second.bbox[1] - first.bbox[3]
+        line_height = max(
+            first.bbox[3] - first.bbox[1],
+            second.bbox[3] - second.bbox[1],
+            1.0,
+        )
+        return -line_height <= gap <= line_height * 3.0
+    return True
 
 
 def _detect_heading_at(
@@ -186,12 +215,12 @@ def _detect_heading_at(
         next_element = elements[next_index]
         if next_element.kind != "line":
             break
+        if not _heading_parts_adjacent(element, next_element):
+            break
         if not _can_merge_heading_parts(element, next_element):
             break
         candidate_text = clean_heading_text(f"{combined_text} {next_element.text}")
         if len(candidate_text) > _MAX_HEADING_LENGTH:
-            break
-        if _SENTENCE_END.search(candidate_text):
             break
         combined_text = candidate_text
         combined_element = _Element(
@@ -202,6 +231,7 @@ def _detect_heading_at(
             is_bold=element.is_bold or next_element.is_bold,
             font_size=element.font_size or next_element.font_size,
             bbox=element.bbox,
+            column_index=element.column_index,
         )
         matched = _match_single_heading(combined_element)
         if matched is not None and matched.inline_content is None:
@@ -237,11 +267,64 @@ def _raw_text(blocks: list[ParsedBlock]) -> str:
     return "\n\n".join(parts)
 
 
+def _is_layout_table(rows: list[list[str]]) -> bool:
+    """Detect multi-column page layout tables rather than data tables."""
+    if len(rows) < 2 or max((len(row) for row in rows), default=0) < 2:
+        return False
+    heading_cells = 0
+    heading_columns: set[int] = set()
+    for row in rows:
+        for column, cell in enumerate(row):
+            for raw_line in cell.splitlines():
+                cleaned = clean_heading_text(raw_line)
+                if (
+                    cleaned
+                    and len(cleaned) <= _MAX_HEADING_LENGTH
+                    and match_heading_line(cleaned) is not None
+                ):
+                    heading_cells += 1
+                    heading_columns.add(column)
+                    break
+    return heading_cells >= 2 and len(heading_columns) >= 2
+
+
+def _expand_layout_table(block: ParsedBlock, rows: list[list[str]]) -> list[_Element]:
+    expanded: list[_Element] = []
+    column_count = max((len(row) for row in rows), default=0)
+    for column in range(column_count):
+        for row in rows:
+            if column >= len(row):
+                continue
+            cell = row[column]
+            for raw_line in cell.splitlines() or [cell]:
+                text = _clean_inline(raw_line)
+                if not text:
+                    continue
+                column_index = (
+                    column
+                    if block.column_index is None
+                    else column_count * block.column_index + column
+                )
+                expanded.append(
+                    _Element(
+                        kind="line",
+                        text=text,
+                        page_number=block.page_number,
+                        bbox=block.bbox,
+                        column_index=column_index,
+                    )
+                )
+    return expanded
+
+
 def _flatten_blocks(blocks: list[ParsedBlock]) -> list[_Element]:
     elements: list[_Element] = []
     for block in blocks:
         if block.kind == "table" and block.rows is not None:
             rows = [[cell.strip() for cell in row] for row in block.rows]
+            if _is_layout_table(rows):
+                elements.extend(_expand_layout_table(block, rows))
+                continue
             text = _table_text(rows)
             if text:
                 elements.append(
@@ -251,6 +334,7 @@ def _flatten_blocks(blocks: list[ParsedBlock]) -> list[_Element]:
                         page_number=block.page_number,
                         bbox=block.bbox,
                         rows=rows,
+                        column_index=block.column_index,
                     )
                 )
             continue
@@ -268,6 +352,7 @@ def _flatten_blocks(blocks: list[ParsedBlock]) -> list[_Element]:
                     is_bold=block.is_bold,
                     font_size=block.font_size,
                     bbox=block.bbox,
+                    column_index=block.column_index,
                 )
             )
     return elements
@@ -409,37 +494,207 @@ def _normalize_heuristic(elements: list[_Element]) -> tuple[list[NormalizedSecti
     return sections, unclassified
 
 
+@dataclass(slots=True)
+class _HeadingOccurrence:
+    index: int
+    consumed: int
+    detected: _DetectedHeading
+
+
+def _find_heading_occurrences(elements: list[_Element]) -> list[_HeadingOccurrence]:
+    occurrences: list[_HeadingOccurrence] = []
+    index = 0
+    while index < len(elements):
+        element = elements[index]
+        if element.kind == "line":
+            detected, consumed = _detect_heading_at(elements, index)
+            if detected is not None:
+                occurrences.append(
+                    _HeadingOccurrence(index=index, consumed=consumed, detected=detected)
+                )
+                index += consumed
+                continue
+        index += 1
+    return occurrences
+
+
+def _element_layout_key(
+    indexed_element: tuple[int, _Element],
+) -> tuple[int, float, float, int]:
+    index, element = indexed_element
+    page_number = element.page_number if element.page_number is not None else 0
+    if element.bbox is not None:
+        center_y = (element.bbox[1] + element.bbox[3]) / 2.0
+        return (page_number, round(center_y, 1), round(element.bbox[0], 1), index)
+    return (page_number, float(index), 0.0, index)
+
+
+def _is_header_name_like(text: str) -> bool:
+    cleaned = clean_heading_text(text)
+    if not cleaned or len(cleaned) > 90 or _BULLET_START.match(cleaned):
+        return False
+    if _SENTENCE_END.search(cleaned) or _YEAR_RE.search(cleaned):
+        return False
+    if any(marker in cleaned for marker in (",", ";", ":", "|", "@", "/")):
+        return False
+    words = cleaned.split()
+    if not 1 <= len(words) <= 6:
+        return False
+    if any(character.isdigit() for character in cleaned):
+        return False
+    # Names are either ALL CAPS or title-cased (allowing name particles/initials).
+    for word in words:
+        stripped = word.strip(".-'")
+        if not stripped:
+            return False
+        if word.lower() in _NON_NAME_PARTICLES:
+            continue
+        if stripped.startswith("(") or stripped.endswith(")"):
+            return False
+        if not stripped[0].isupper():
+            return False
+    guess = heuristic_section_for_line(cleaned)
+    return not (guess is not None and guess[0] != "contact_information")
+
+
+def _is_header_title_like(text: str) -> bool:
+    cleaned = clean_heading_text(text)
+    if not cleaned or len(cleaned) > 90 or _BULLET_START.match(cleaned):
+        return False
+    if _SENTENCE_END.search(cleaned) or _YEAR_RE.search(cleaned):
+        return False
+    if any(marker in cleaned for marker in ("|", " at ", " @ ", ":", ",", ";", "/")):
+        return False
+    words = cleaned.split()
+    if not 1 <= len(words) <= 5:
+        return False
+    if not _HEADER_TITLE_RE.search(cleaned):
+        return False
+    if re.search(r"\b(?!engineering\b)[A-Za-z]+ing\b", cleaned, re.IGNORECASE):
+        return False
+    guess = heuristic_section_for_line(cleaned)
+    return not (guess is not None and guess[0] != "contact_information")
+
+
+def _classify_preamble_elements(
+    elements: list[_Element],
+) -> tuple[list[_Element], list[_Element]]:
+    """Split top-of-resume content into header fields and unclassified content."""
+    header_elements: list[_Element] = []
+    unclassified_elements: list[_Element] = []
+    seen_name = False
+    for element in elements:
+        if element.kind != "line":
+            unclassified_elements.append(element)
+            continue
+        if has_contact_details(element.text):
+            header_elements.append(element)
+            continue
+        if not seen_name and _is_header_name_like(element.text):
+            seen_name = True
+            header_elements.append(element)
+            continue
+        if _is_header_title_like(element.text):
+            header_elements.append(element)
+            continue
+        unclassified_elements.append(element)
+    return header_elements, unclassified_elements
+
+
 def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
     """Convert parser output into the standardized structured extraction schema."""
     pages = [{"page_number": page.page_number, "text": page.text} for page in document.pages]
     tables: list[NormalizedTable] = []
     elements = _flatten_blocks(document.blocks)
-    for element in elements:
-        if element.kind == "table" and element.rows is not None:
-            tables.append(NormalizedTable(page_number=element.page_number, rows=element.rows))
-
-    # Detect explicit headings and segment content without reordering anything.
-    preamble_elements: list[_Element] = []
-    raw_sections: list[dict[str, Any]] = []
-    current: dict[str, Any] | None = None
-    candidate_headings: list[str] = []
-
-    index = 0
-    while index < len(elements):
-        element = elements[index]
-        if element.kind == "table":
-            if current is None:
-                preamble_elements.append(element)
-            else:
-                current["elements"].append(element)
-            index += 1
+    for block in document.blocks:
+        if block.kind != "table" or block.rows is None:
             continue
-        detected, consumed = _detect_heading_at(elements, index)
-        if detected is not None:
-            if current is not None:
-                raw_sections.append(current)
-            candidate_headings.append(detected.heading)
-            current = {
+        rows = [[cell.strip() for cell in row] for row in block.rows]
+        if _is_layout_table(rows):
+            continue
+        tables.append(NormalizedTable(page_number=block.page_number, rows=rows))
+
+    heading_occurrences = _find_heading_occurrences(elements)
+    if not heading_occurrences:
+        heuristic_sections, heuristic_unclassified = _normalize_heuristic(elements)
+        return NormalizedExtraction(
+            raw_text=_raw_text(document.blocks),
+            pages=pages,
+            sections=heuristic_sections,
+            tables=tables,
+            unclassified_content=heuristic_unclassified,
+            candidate_headings=[],
+        )
+
+    # Pull header/contact blocks from the top of every column on the first page,
+    # even when a narrow column would otherwise place them after another column's
+    # first section heading in column-major reading order.
+    first_page = min(
+        (element.page_number for element in elements if element.page_number is not None),
+        default=None,
+    )
+
+    def is_first_page(element: _Element) -> bool:
+        return first_page is None or element.page_number in (None, first_page)
+
+    first_heading_by_column: dict[int | None, int] = {}
+    global_first_heading = min(
+        (occurrence.index for occurrence in heading_occurrences),
+        default=len(elements),
+    )
+    for occurrence in heading_occurrences:
+        heading_element = elements[occurrence.index]
+        if not is_first_page(heading_element):
+            continue
+        column = heading_element.column_index
+        existing_index = first_heading_by_column.get(column)
+        if existing_index is None or occurrence.index < existing_index:
+            first_heading_by_column[column] = occurrence.index
+
+    candidate_indices: set[int] = set()
+    for element_index, element in enumerate(elements):
+        if not is_first_page(element):
+            continue
+        if element.column_index is None:
+            threshold = first_heading_by_column.get(None, global_first_heading)
+        else:
+            threshold = first_heading_by_column.get(element.column_index, len(elements))
+        if element_index < threshold:
+            candidate_indices.add(element_index)
+
+    candidate_elements = [
+        elements[index]
+        for index in sorted(
+            candidate_indices,
+            key=lambda index: _element_layout_key((index, elements[index])),
+        )
+    ]
+    remaining_elements = [
+        element for index, element in enumerate(elements) if index not in candidate_indices
+    ]
+    remaining_occurrences = _find_heading_occurrences(remaining_elements)
+
+    raw_sections: list[dict[str, Any]] = []
+    current_raw_section: dict[str, Any] | None = None
+    active_by_column: dict[int, dict[str, Any]] = {}
+    leftover_preamble: list[_Element] = []
+    candidate_headings: list[str] = []
+    occurrence_by_index = {
+        heading_occurrence.index: heading_occurrence
+        for heading_occurrence in remaining_occurrences
+    }
+    multi_column_pages = {
+        element.page_number
+        for element in remaining_elements
+        if element.column_index is not None and element.column_index > 0
+    }
+    index = 0
+    while index < len(remaining_elements):
+        element = remaining_elements[index]
+        next_occurrence = occurrence_by_index.get(index)
+        if next_occurrence is not None:
+            detected = next_occurrence.detected
+            section_data: dict[str, Any] = {
                 "definition": detected.definition,
                 "heading": detected.heading,
                 "detection_method": detected.detection_method,
@@ -447,64 +702,94 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
                 "heading_page": element.page_number,
                 "elements": [],
             }
+            raw_sections.append(section_data)
+            candidate_headings.append(detected.heading)
+            current_raw_section = section_data
+            if element.column_index is None:
+                active_by_column.clear()
+            elif element.page_number in multi_column_pages:
+                active_by_column[element.column_index] = section_data
             if detected.inline_content:
-                current["elements"].append(
+                section_elements: list[_Element] = section_data["elements"]
+                section_elements.append(
                     _Element(
                         kind="line",
                         text=_clean_inline(detected.inline_content),
                         page_number=element.page_number,
+                        column_index=element.column_index,
                     )
                 )
-            index += consumed
+            index += next_occurrence.consumed
             continue
-        if current is None:
-            preamble_elements.append(element)
+        target_section = current_raw_section
+        if (
+            element.page_number in multi_column_pages
+            and element.column_index is not None
+        ):
+            target_section = active_by_column.get(element.column_index, current_raw_section)
+        if target_section is None:
+            leftover_preamble.append(element)
         else:
-            current["elements"].append(element)
+            section_elements = target_section["elements"]
+            section_elements.append(element)
         index += 1
-    if current is not None:
-        raw_sections.append(current)
 
-    sections: list[NormalizedSection] = []
-    unclassified_content: list[dict[str, Any]] = []
+    preamble_elements = [*candidate_elements, *leftover_preamble]
+    header_elements, unclassified_preamble = _classify_preamble_elements(preamble_elements)
 
-    if not raw_sections:
-        sections, unclassified_content = _normalize_heuristic(elements)
-    else:
-        if preamble_elements:
-            preamble_lines = [element.text for element in preamble_elements]
-            preamble_pages = [element.page_number for element in preamble_elements]
-            if any(line.strip() for line in preamble_lines):
-                sections.append(
-                    _make_section(
-                        heading="Header",
-                        canonical_name="contact_information",
-                        lines=preamble_lines,
-                        pages=preamble_pages,
-                        detection_method="preamble",
-                        confidence=0.85,
-                    )
-                )
-        for raw_section in raw_sections:
-            section_elements: list[_Element] = raw_section["elements"]
-            lines = [element.text for element in section_elements]
-            section_pages = [raw_section["heading_page"], *(e.page_number for e in section_elements)]
-            sections.append(
-                _make_section(
-                    heading=raw_section["heading"],
-                    canonical_name=raw_section["definition"].canonical_name,
-                    lines=lines,
-                    pages=section_pages,
-                    detection_method=raw_section["detection_method"],
-                    confidence=raw_section["confidence"],
-                )
+    final_sections: list[NormalizedSection] = []
+    final_unclassified: list[dict[str, Any]] = []
+
+    if header_elements:
+        layout_order = [
+            element
+            for _, element in sorted(
+                enumerate(header_elements),
+                key=lambda pair: _element_layout_key((pair[0], pair[1])),
             )
+        ]
+        final_sections.append(
+            _make_section(
+                heading="Header",
+                canonical_name="contact_information",
+                lines=[element.text for element in layout_order],
+                pages=[element.page_number for element in layout_order],
+                detection_method="preamble",
+                confidence=0.85,
+            )
+        )
+    for element in unclassified_preamble:
+        final_unclassified.append(
+            {
+                "raw_text": element.text,
+                "page_number": element.page_number,
+                "reason": "no_section_match",
+            }
+        )
+
+    for raw_section in raw_sections:
+        raw_section_elements: list[_Element] = raw_section["elements"]
+        lines = [element.text for element in raw_section_elements]
+        section_pages = [
+            raw_section["heading_page"],
+            *(element.page_number for element in raw_section_elements),
+        ]
+        final_sections.append(
+            _make_section(
+                heading=raw_section["heading"],
+                canonical_name=raw_section["definition"].canonical_name,
+                lines=lines,
+                pages=section_pages,
+                detection_method=raw_section["detection_method"],
+                confidence=raw_section["confidence"],
+            )
+        )
 
     return NormalizedExtraction(
         raw_text=_raw_text(document.blocks),
         pages=pages,
-        sections=sections,
+        sections=final_sections,
         tables=tables,
-        unclassified_content=unclassified_content,
+        unclassified_content=final_unclassified,
         candidate_headings=candidate_headings,
     )
