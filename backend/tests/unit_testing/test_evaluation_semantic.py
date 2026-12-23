@@ -213,6 +213,34 @@ def test_mention_only_skill_is_distinguished_from_demonstrated_evidence() -> Non
     assert python.gap_type.value == "none"
 
 
+def test_comma_separated_skill_lists_decompose_into_individual_requirements() -> None:
+    jd = (
+        "Software Engineer (Full Stack / AI) — internship or entry level.\n"
+        "Required: Python, SQL, REST APIs, JavaScript or TypeScript, Git, "
+        "communication, problem solving.\n"
+        "Preferred: React or Angular, cloud (GCP or AWS), Docker.\n"
+    )
+    requirements = decompose_requirements(jd)
+    texts = [item.text for item in requirements]
+    assert "Python" in texts
+    assert "SQL" in texts
+    assert "REST APIs" in texts
+    assert "JavaScript or TypeScript" in texts
+    assert "Git" in texts
+    assert "communication" in texts
+    assert "problem solving" in texts
+    assert "React or Angular" in texts
+    assert "cloud (GCP or AWS)" in texts
+    assert "Docker" in texts
+    by_text = {item.text: item for item in requirements}
+    assert by_text["Python"].requirement_type.value == "required"
+    assert by_text["Docker"].requirement_type.value == "preferred"
+    assert by_text["Python"].keywords == ["python"]
+    assert set(by_text["JavaScript or TypeScript"].keywords) == {"javascript", "typescript"}
+    # Prose requirements are not fragmented.
+    assert len(decompose_requirements(TARGET_JD)) == 6
+
+
 def test_semantic_unavailable_degrades_gracefully_without_making_calls() -> None:
     fake = FakeGroqClient(LlmEvaluationOutput(), available=False)
     settings = Settings(_env_file=None)

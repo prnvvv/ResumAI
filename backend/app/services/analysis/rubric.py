@@ -7,7 +7,7 @@ from typing import Any
 from app.core.config import Settings
 from app.schemas.analysis_schema import DimensionName
 
-DETERMINISTIC_VERSION = "2.0.0"
+DETERMINISTIC_VERSION = "2.1.0"
 
 # Single source of truth for default rubric weights (sum to 100 per dimension).
 # Override via EVALUATION_WEIGHTS_JSON; scoring renormalizes applicable criteria.

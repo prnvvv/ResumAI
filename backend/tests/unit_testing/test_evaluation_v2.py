@@ -281,6 +281,29 @@ def test_legacy_semantic_classification_is_normalized_in_reconciliation() -> Non
     assert reconciled.requirements["REQ-001"].classification == MatchClassification.PARTIAL_SEMANTIC
 
 
+def test_skill_list_jd_requires_individual_skills_not_one_bundled_match() -> None:
+    raw = (
+        "JANE DOE\njane@example.com\nEXPERIENCE\n"
+        "- Built Python scripts querying SQL databases for internal reporting.\n"
+        "EDUCATION\nB.S. Computer Science, State University\n"
+    )
+    sections = _sections(
+        ("Header", "JANE DOE\njane@example.com"),
+        ("Experience", "- Built Python scripts querying SQL databases for internal reporting."),
+        ("Education", "B.S. Computer Science, State University"),
+    )
+    jd = "Required: Python, SQL, REST APIs, JavaScript or TypeScript, Git, communication."
+    report = _report(raw, sections=sections, jd=jd)
+    matches = {item.text: item for item in report.job_compatibility.requirements}
+    assert matches["Python"].classification == MatchClassification.EXPLICIT
+    assert matches["SQL"].classification == MatchClassification.EXPLICIT
+    assert matches["REST APIs"].classification == MatchClassification.NOT_DETECTED
+    assert matches["Git"].classification == MatchClassification.NOT_DETECTED
+    assert matches["JavaScript or TypeScript"].classification == MatchClassification.NOT_DETECTED
+    coverage = report_criteria_dict(report)["job_compatibility"]["requirement_coverage"]["score"]
+    assert coverage is not None and coverage < 70.0
+
+
 def test_job_compatibility_breakdown_reports_required_and_preferred_separately() -> None:
     report = _report(
         "JANE DOE\njane@example.com\nSKILLS\nPython, SQL\n",

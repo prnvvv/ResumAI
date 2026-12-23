@@ -61,7 +61,7 @@ extraction payload
 ```
 
 Every report stores `versions.rubric_version` (`1.1.0`), `versions.prompt_version` (`2.0.0`),
-`versions.deterministic_version` (`2.0.0`), and the Groq `model` when semantic classification
+`versions.deterministic_version` (`2.1.0`), and the Groq `model` when semantic classification
 succeeded. Dimension confidence combines input quality (extraction warnings and text volume),
 criterion support, and semantic availability. Reports with low confidence are marked
 `low_confidence`.
@@ -126,7 +126,7 @@ is inapplicable (missing data), and each dimension score is the weighted sum of 
 | Resume Quality | Presentation (text-observable structure) | 10 | `RQ-PRESENT-1` | Bullet marker consistency (70%) and heading grouping (30%, neutral when <2 headings) |
 | ATS Compatibility | Extractability | 35 | `ATS-EXTRACT-1` | Extraction warnings, text volume, extraction method; scanned/empty hard-capped |
 | ATS Compatibility | Section recognition | 25 | `ATS-SECTION-1` | Non-empty standard headings recognized by the normalizer |
-| ATS Compatibility | Structural signal recognition (`machine_readable_structure`) | 20 | `ATS-STRUCT-1` | Parseable bullets, date ranges, distinct contact cues |
+| ATS Compatibility | Structural signal recognition (`machine_readable_structure`) | 20 | `ATS-STRUCT-1` | Parseable achievement bullets, numbered entry titles, date ranges, distinct contact cues |
 | ATS Compatibility | Text hygiene | 20 | `ATS-HYGIENE-1` | Truncation, encoding/control artifacts, repetition, unusual length |
 | Job Compatibility | Requirement coverage | 50 | `JC-COVERAGE-1` | Weighted explicit/strong_semantic/partial_semantic/not_detected (required 2x, preferred 1x) |
 | Job Compatibility | Evidence strength | 25 | `JC-EVIDENCE-1` | Content-based evidence tiers from verified quotes; no section-label penalty or hard cap |
@@ -157,6 +157,29 @@ remain interpretable after rubric changes.
 - Clarity starts from a neutral 100 with penalties only for observed long lines; presentation uses a
   neutral section signal when upstream extraction recognizes fewer than two headings, and ATS notes
   explicitly flag such extraction limits.
+
+### Analysis fairness refinements (deterministic `2.1.0`)
+
+- **Achievement bullets only for Impact and bullet consistency**: skill-list lines (e.g.
+  `C • C++ • Java • Python`, `Tech stack: …`), label-only lines, and short noun phrases
+  (`Teamwork`, `Multi-Tasking`) are excluded from the Impact denominator and from bullet-marker
+  consistency. Prose with quantified outcomes or action verbs keeps full credit.
+- **Numbered entry titles are structural, not achievement bullets**: lines like
+  `1. Hexaware Technologies` are recorded as numbered entries (counted toward ATS structural
+  signals) rather than polluting Impact or triggering a false "inconsistent bullet markers"
+  alarm. Dates, patent IDs and award placements in such titles are not treated as metrics; only
+  numbered lines that begin with an action verb are treated as achievement bullets.
+- **Impact excluded when no parseable achievement bullets exist**: if work/project content is
+  present but only as numbered headings or prose, `impact` is marked inapplicable (`score: null`,
+  excluded from weighting) with an explicit dimension note instead of being zeroed.
+- **Token-boundary evidence quotes**: residual keyword alignment selects evidence quotes using
+  word-boundary keyword matching, so `ai` never quotes `gmail.com` or `Chennai`.
+- **Skill-list JD decomposition**: comma-separated requirement lines with multiple technical
+  terms are split into individual requirements (preserving required/preferred type), so a single
+  line listing Python, SQL, REST APIs, Git, etc. cannot be satisfied by a subset of those skills.
+  Prose sentences remain intact.
+- Dimension notes set by deterministic evaluators are preserved in the final report; Groq JSON-mode
+  calls use `max_tokens=4096` to reduce truncation with finer-grained requirements.
 
 ## Semantic classification and safeguards
 

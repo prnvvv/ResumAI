@@ -27,6 +27,13 @@ from app.services.analysis.scoring import (
 
 _BULLET_PREFIX = re.compile(r"^\s*(?:[-•*▪◦–—]|\d{1,2}[.)])\s+")  # noqa: RUF001
 _BULLET_MARKER = re.compile(r"^\s*([-•*▪◦–—]|\d{1,2}[.)])\s+")  # noqa: RUF001
+_NUMBERED_PREFIX = re.compile(r"^\s*\d{1,2}[.)]\s+")
+_LABEL_PREFIX = re.compile(
+    r"^\s*(?:tech(?:nical)? stack|skills?|languages?|tools?|frameworks?|technologies|"
+    r"stack|certifications?|coursework|soft skills?|interests?|hobbies|awards?)\s*:",
+    re.IGNORECASE,
+)
+_INTERNAL_LIST_MARKER = re.compile(r"[•▪◦|]")
 _QUANTIFIED = re.compile(
     r"(?:\b\d+(?:[.,]\d+)?\s*%|\$\s*\d|\b\d+(?:[.,]\d+)?\s*(?:k|m|b|x|\+)?\b)",
     re.IGNORECASE,
@@ -36,9 +43,9 @@ _ACTION_VERB = re.compile(
     r"created|managed|optimized|automated|delivered|launched|migrated|refactored|"
     r"analyzed|collaborated|deployed|engineered|established|generated|integrated|"
     r"maintained|mentored|owned|produced|resolved|scaled|streamlined|tested|wrote|"
-    r"architected|configured|coordinated|documented|evaluated|negotiated|planned|"
-    r"presented|published|rebuilt|rescued|secured|simplified|spearheaded|trained|"
-    r"upgraded|validated)\b",
+    r"architected|configured|coordinated|documented|evaluated|negotiated|performed|"
+    r"planned|presented|published|rebuilt|rescued|secured|simplified|spearheaded|"
+    r"trained|upgraded|validated)\b",
     re.IGNORECASE,
 )
 _DATE_RANGE = re.compile(
@@ -52,7 +59,7 @@ _DATE_RANGE = re.compile(
     re.IGNORECASE,
 )
 _EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
-_PHONE = re.compile(r"(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b")
+_PHONE = re.compile(r"(?<!\d)(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b")
 _URL = re.compile(
     r"\b(?:https?://|www\.)[^\s]+|(?:github|linkedin|leetcode)\.com/[^\s]+", re.IGNORECASE
 )
@@ -110,6 +117,7 @@ class ResumeFeatures:
     section_order: list[str] = field(default_factory=list)
     bullets: list[str] = field(default_factory=list)
     bullet_markers: list[str] = field(default_factory=list)
+    numbered_entries: list[str] = field(default_factory=list)
     quantified_bullets: list[str] = field(default_factory=list)
     action_bullets: list[str] = field(default_factory=list)
     date_ranges: list[str] = field(default_factory=list)
@@ -158,6 +166,18 @@ class ResumeFeatures:
         return len(self.raw_text)
 
 
+def _is_achievement_bullet(text: str) -> bool:
+    """Exclude skill lists, label lines and short noun phrases from achievement bullets."""
+    if _LABEL_PREFIX.match(text):
+        return False
+    if _QUANTIFIED.search(text) or _ACTION_VERB.search(text):
+        return True
+    words = text.split()
+    if len(words) <= 4 and not text.endswith((".", "!", "?")):
+        return False
+    return not (_INTERNAL_LIST_MARKER.search(text) and len(words) <= 12)
+
+
 def extract_features(payload: dict[str, object]) -> ResumeFeatures:
     """Compute deterministic structural and textual signals from the payload."""
     raw_text = str(payload.get("raw_text") or "")
@@ -198,11 +218,30 @@ def extract_features(payload: dict[str, object]) -> ResumeFeatures:
 
     bullets: list[str] = []
     markers: list[str] = []
+    numbered_entries: list[str] = []
     for line in lines:
+        # Numbered company/project/role/award headings are structural entries, not achievement
+        # bullets or inconsistent bullet styling. Dates, patent IDs and award placements in
+        # such titles are not metrics, so only numbered lines starting with an action verb
+        # are treated as achievement bullets.
+        numbered = _NUMBERED_PREFIX.match(line)
+        if numbered:
+            entry_content = line[numbered.end() :].strip()
+            if _ACTION_VERB.search(entry_content):
+                match = _BULLET_MARKER.match(line)
+                if match and _is_achievement_bullet(entry_content):
+                    markers.append(match.group(1))
+                    bullets.append(entry_content)
+                continue
+            numbered_entries.append(entry_content)
+            continue
         match = _BULLET_MARKER.match(line)
         if match:
+            content = _BULLET_PREFIX.sub("", line).strip()
+            if not _is_achievement_bullet(content):
+                continue
             markers.append(match.group(1))
-            bullets.append(_BULLET_PREFIX.sub("", line).strip())
+            bullets.append(content)
 
     quantified = [item for item in bullets if _QUANTIFIED.search(item)]
     # Disjoint signal sets: a quantified bullet is never also counted as an action bullet.
@@ -231,6 +270,7 @@ def extract_features(payload: dict[str, object]) -> ResumeFeatures:
         section_order=section_order,
         bullets=bullets,
         bullet_markers=markers,
+        numbered_entries=numbered_entries,
         quantified_bullets=quantified,
         action_bullets=action,
         date_ranges=date_ranges,
@@ -298,15 +338,22 @@ def _score_impact(features: ResumeFeatures, rubric: Rubric, index: EvidenceIndex
     quantified = features.quantified_bullets
     action = features.action_bullets
     has_work_content = bool(features.experience_content or features.project_content)
-    if not bullets and not has_work_content:
+    if not bullets:
         return _criterion(
             rubric,
             DimensionName.RESUME_QUALITY,
             "impact",
             score=None,
             applicable=False,
-            measurement="no bullets or experience/project content detected",
-            explanation="Impact cannot be measured without experience or project bullet content.",
+            measurement=(
+                "no parseable achievement bullets detected"
+                if has_work_content
+                else "no bullets or experience/project content detected"
+            ),
+            explanation=(
+                "Bullet-based impact cannot be measured from prose, numbered entry titles, or "
+                "skill lists alone; missing signals are excluded rather than scored zero."
+            ),
         )
 
     quantified_ratio = len(quantified) / len(bullets) if bullets else 0.0
@@ -564,7 +611,8 @@ def _score_section_recognition(
 def _score_machine_structure(
     features: ResumeFeatures, rubric: Rubric, index: EvidenceIndex
 ) -> CriterionScore:
-    bullets_ok = min(len(features.bullets) / 5.0, 1.0) * 35.0
+    structural_items = len(features.bullets) + len(features.numbered_entries)
+    bullets_ok = min(structural_items / 5.0, 1.0) * 35.0
     dates_ok = min(len(features.date_ranges) / 2.0, 1.0) * 35.0
     contact_ok = min(len(set(features.contact_cues)) / 2.0, 1.0) * 30.0
     score = clamp(bullets_ok + dates_ok + contact_ok)
@@ -577,7 +625,8 @@ def _score_machine_structure(
         score=score,
         applicable=True,
         measurement=(
-            f"{len(features.bullets)} bullets, {len(features.date_ranges)} date ranges, "
+            f"{structural_items} bullets/numbered entries, "
+            f"{len(features.date_ranges)} date ranges, "
             f"{len(set(features.contact_cues))} distinct contact cues"
         ),
         explanation=(
@@ -679,7 +728,15 @@ def evaluate_deterministic(
         rubric.weights[DimensionName.RESUME_QUALITY],
         input_quality=input_quality,
         warnings=features.warnings,
-        notes=["Based on extracted text only; visual layout was not assessed."],
+        notes=["Based on extracted text only; visual layout was not assessed."]
+        + (
+            [
+                "No parseable achievement bullets were detected; impact was excluded rather "
+                "than scored zero."
+            ]
+            if not features.bullets and (features.experience_content or features.project_content)
+            else []
+        ),
     )
 
     ats_criteria = [

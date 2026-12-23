@@ -199,7 +199,7 @@ class EvaluationVersions(BaseModel):
     rubric_version: str
     prompt_version: str
     model: str | None = None
-    deterministic_version: str = "2.0.0"
+    deterministic_version: str = "2.1.0"
 
 
 class UsageInfo(BaseModel):

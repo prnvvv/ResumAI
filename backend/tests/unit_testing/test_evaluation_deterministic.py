@@ -9,6 +9,7 @@ from app.services.analysis.deterministic_evaluator import (
     extract_features,
 )
 from app.services.analysis.evidence import EvidenceIndex, keyword_hits
+from app.services.analysis.job_compatibility import _score_keyword_alignment
 from app.services.analysis.rubric import DEFAULT_WEIGHTS, load_rubric
 from app.services.analysis.scoring import (
     compute_criteria_scores,
@@ -87,6 +88,85 @@ def test_deterministic_quality_and_ats_exact_scores() -> None:
     # Criterion points sum to the whole-number dimension score within 0.5 rounding.
     assert sum(item.points for item in quality.criteria) == pytest.approx(quality.score, abs=0.5)
     assert sum(item.points for item in ats.criteria) == pytest.approx(ats.score, abs=0.5)
+
+
+def test_skill_lists_do_not_pollute_impact_or_bullet_consistency() -> None:
+    raw = (
+        "Priyanka Kaliraj\npri2303k@gmail.com\n"
+        "• Developed 12+ Python automation scripts for data extraction and reporting, "
+        "integrating 5 APIs to cut process time by 40%.\n"
+        "• Evaluated and architected design options for a web-based PDF editor using Angular.\n"
+        "• Performed handshake extraction and traffic parsing to evaluate protocols.\n"
+        "• Managed Linux deployment scripts, logging, and documentation.\n"
+        "• C • C++ • Java • Python\n"
+        "• SQL • Power BI • Tableau • Figma\n"
+        "• Tech stack: Flutter, Firebase, custom models for argument evaluation\n"
+        "• Multi-Tasking\n• Teamwork\n"
+    )
+    payload = make_payload(
+        raw_text=raw,
+        sections=[{"heading": "Header", "content": raw, "page_number": 1}],
+        job_description=None,
+    )
+    rubric = load_rubric(Settings(_env_file=None))
+    features, quality, ats, _ = evaluate_deterministic(payload, rubric)
+    assert len(features.bullets) == 4
+    assert not any("Multi-Tasking" in item or "C++" in item for item in features.bullets)
+    assert features.bullet_markers == ["•", "•", "•", "•"]
+    criteria = {item.key: item for item in quality.criteria}
+    assert criteria["impact"].score == 55.0  # 1/4 quantified (15) + 3/3 action-led (40)
+    assert criteria["presentation"].score == 85.0  # consistent bullets, neutral section signal
+    structural = next(c for c in ats.criteria if c.key == "machine_readable_structure")
+    assert structural.score == 43.0  # 4 bullets (28) + 0 dates + 1 contact cue (15)
+
+
+def test_numbered_entry_titles_exclude_impact_without_false_bullet_alarm() -> None:
+    raw = (
+        "Jane Doe\njane@example.com\n"
+        "1. Hexaware Technologies, Chennai, India\n"
+        "SDE Intern - 2026\n"
+        "Developed 4 enterprise-level projects with 10+ AI/ML modules.\n"
+        "Built Polaris, an agentic RAG chatbot achieving 97.5% retrieval accuracy.\n"
+        "2. Annam AI, AI-CoE, IIT Ropar\n"
+        "Research Intern - 2025\n"
+        "10. Hackathons & Competitions: 1st Place at HackHub'25 (IEEE & GitHub)\n"
+        "11. Patent Published (Patent No: 202541067987)\n"
+    )
+    payload = make_payload(
+        raw_text=raw,
+        sections=[{"heading": "Experience", "content": raw, "page_number": 1}],
+        job_description=None,
+    )
+    rubric = load_rubric(Settings(_env_file=None))
+    features, quality, ats, _ = evaluate_deterministic(payload, rubric)
+    assert features.bullets == []
+    assert len(features.numbered_entries) == 4
+    assert features.bullet_markers == []
+    assert features.contact_cues == ["jane@example.com"]  # patent ID is not a phone number
+    criteria = {item.key: item for item in quality.criteria}
+    assert criteria["impact"].applicable is False
+    assert criteria["impact"].score is None
+    assert criteria["presentation"].score == 85.0
+    structural = next(c for c in ats.criteria if c.key == "machine_readable_structure")
+    assert structural.score == 43.0  # 4 numbered entries (28) + 0 dates + 1 contact cue (15)
+    assert any("impact was excluded" in note for note in quality.notes)
+
+
+def test_residual_keyword_evidence_uses_token_boundaries() -> None:
+    raw = (
+        "Priyanka Kaliraj\npri2303k@gmail.com | Chennai, India\n"
+        "EXPERIENCE\n- Built an AI chatbot using Dialogflow and Python.\n"
+    )
+    payload = make_payload(raw_text=raw, sections=[], job_description=None)
+    features = extract_features(payload)
+    rubric = load_rubric(Settings(_env_file=None))
+    index = EvidenceIndex(raw_text=raw, sections=[], pages=[{"page_number": 1, "text": raw}])
+    criterion = _score_keyword_alignment(["ai"], [], features, rubric, index)
+    assert criterion.score == 100.0
+    quotes = [ref.quote for ref in criterion.evidence]
+    assert quotes
+    assert not any("gmail" in quote.lower() or "chennai" in quote.lower() for quote in quotes)
+    assert any("AI chatbot" in quote for quote in quotes)
 
 
 def test_weak_resume_scores_lower_without_auto_zero_on_missing_data() -> None:

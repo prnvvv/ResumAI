@@ -171,7 +171,7 @@ def finalize_dimension(
             "evaluation_coverage": coverage,
             "confidence": confidence,
             "status": status,
-            "notes": list(notes or []),
+            "notes": list(notes) if notes is not None else list(dimension.notes),
         }
     )
 

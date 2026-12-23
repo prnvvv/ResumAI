@@ -250,9 +250,8 @@ def _score_keyword_alignment(
     score = len(hits) / len(residual) * 100.0
     evidence: list[EvidenceRef] = []
     for hit in hits[:3]:
-        needle = normalize_whitespace(hit).lower()
         for line in features.lines:
-            if needle in normalize_whitespace(line).lower():
+            if keyword_hits([hit], line):
                 ref = index.find(line[:240])
                 if ref is not None and index.claim_quote(ref.quote):
                     evidence.append(ref)

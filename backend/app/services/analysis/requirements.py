@@ -177,6 +177,34 @@ def _extract_keywords(text: str) -> list[str]:
     return found[:12]
 
 
+_SKILL_LIST_LEAD = re.compile(
+    r"^(?:required|preferred|must have|minimum|must|skills?|technologies|tools?|"
+    r"proficient in|experience with|strong)\s*:?\s*",
+    re.IGNORECASE,
+)
+
+
+def _split_skill_list(sentence: str) -> list[str]:
+    """Split a comma-separated list of skills into one requirement per item.
+
+    Only fires when the sentence has several comma-separated parts containing known
+    technical terms; prose requirements stay intact to avoid over-fragmentation.
+    """
+    if "," not in sentence or len(_extract_keywords(sentence)) < 3:
+        return [sentence]
+    parts = [normalize_whitespace(part.strip(" :;,-.")) for part in sentence.split(",")]
+    parts = [_SKILL_LIST_LEAD.sub("", part).strip() for part in parts]
+    parts = [
+        part
+        for part in parts
+        if 2 <= len(part) <= _MAX_REQUIREMENT_CHARS and not _NOISE.match(part)
+    ]
+    unique = list(dict.fromkeys(parts))
+    if len(unique) < 3 or sum(1 for part in unique if _extract_keywords(part)) < 3:
+        return [sentence]
+    return unique[:8]
+
+
 def decompose_requirements(
     job_description: str | None,
     *,
@@ -221,25 +249,26 @@ def decompose_requirements(
     requirements: list[Requirement] = []
     seen: set[str] = set()
     for sentence in candidates:
-        key = normalize_token(sentence)[:80]
-        if not key or key in seen:
-            continue
-        seen.add(key)
         preferred = bool(_PREFERRED_CUES.search(sentence))
         required = bool(_REQUIRED_CUES.search(sentence))
         req_type = (
             RequirementType.PREFERRED if preferred and not required else RequirementType.REQUIRED
         )
-        requirements.append(
-            Requirement(
-                requirement_id=f"REQ-{len(requirements) + 1:03d}",
-                text=sentence,
-                requirement_type=req_type,
-                keywords=_extract_keywords(sentence),
+        for item in _split_skill_list(sentence):
+            key = normalize_token(item)[:80]
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            requirements.append(
+                Requirement(
+                    requirement_id=f"REQ-{len(requirements) + 1:03d}",
+                    text=item,
+                    requirement_type=req_type,
+                    keywords=_extract_keywords(item),
+                )
             )
-        )
-        if len(requirements) >= _MAX_REQUIREMENTS:
-            break
+            if len(requirements) >= _MAX_REQUIREMENTS:
+                return requirements
     return requirements
 
 

@@ -232,7 +232,7 @@ def test_target_role_alone_does_not_create_a_spurious_requirement() -> None:
     assert "No job description was supplied" in report.summary
     assert report.resume_quality.score is not None
     assert report.ats_compatibility.score is not None
-    assert report.versions.deterministic_version == "2.0.0"
+    assert report.versions.deterministic_version == "2.1.0"
     assert report.versions.rubric_version == "1.1.0"
     assert report.versions.prompt_version == "2.0.0"
 
