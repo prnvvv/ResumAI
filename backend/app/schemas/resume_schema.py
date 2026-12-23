@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.resume_status import ProcessingStatus
 
@@ -63,9 +63,37 @@ class ExtractedPage(BaseModel):
 
 
 class ExtractedSection(BaseModel):
+    """One detected resume section with original heading and structured entries."""
+
     heading: str
-    content: str
+    content: str = ""
     page_number: int | None = None
+    canonical_name: str = "unclassified"
+    entries: list[dict[str, Any]] = Field(default_factory=list)
+    subsections: list[dict[str, Any]] = Field(default_factory=list)
+    raw_text: str = ""
+    page_start: int | None = None
+    page_end: int | None = None
+    detection_method: str = "unknown"
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _fill_legacy_defaults(self) -> ExtractedSection:
+        if not self.raw_text and self.content:
+            self.raw_text = self.content
+        if self.page_start is None:
+            self.page_start = self.page_number
+        if self.page_end is None:
+            self.page_end = self.page_number
+        return self
+
+
+class ExtractedUnclassifiedContent(BaseModel):
+    """Extracted content that was preserved but not classified into a section."""
+
+    raw_text: str
+    page_number: int | None = None
+    reason: str = "no_section_match"
 
 
 class ExtractedTable(BaseModel):
@@ -76,20 +104,24 @@ class ExtractedTable(BaseModel):
 class Extraction(BaseModel):
     """Standardized parser output consumed by AI/ATS modules and the frontend.
 
-    raw_text and pages preserve the original extracted text; sections and tables
-    are deterministic structural grouping, not AI interpretation or verified facts.
+    raw_text and pages preserve the original extracted text; sections, entries and
+    unclassified_content are deterministic structural grouping, not AI interpretation.
     """
 
     raw_text: str
     pages: list[ExtractedPage] = Field(default_factory=list)
     sections: list[ExtractedSection] = Field(default_factory=list)
     tables: list[ExtractedTable] = Field(default_factory=list)
+    unclassified_content: list[ExtractedUnclassifiedContent] = Field(default_factory=list)
 
 
 class ExtractionMetadata(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     extraction_method: str | None = None
     processing_time_ms: int | None = None
+    detected_sections: list[str] = Field(default_factory=list)
+    missing_common_sections: list[str] = Field(default_factory=list)
+    candidate_headings: list[str] = Field(default_factory=list)
 
 
 class ResumeIngestionResponse(BaseModel):

@@ -6,6 +6,8 @@ import {
   formatDate,
   warningMessage,
 } from "@/lib/ingestion/validation"
+import { SectionCard } from "./SectionCard"
+import { UnclassifiedContent } from "./UnclassifiedContent"
 import { AlertIcon, CheckIcon } from "./icons"
 
 type UploadResultProps = {
@@ -23,9 +25,9 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export function UploadResult({ document }: UploadResultProps) {
-  const [openSection, setOpenSection] = useState<string | null>(null)
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle")
   const sections = document.extraction.sections
+  const unclassified = document.extraction.unclassified_content ?? []
   const pages = document.extraction.pages
   const warnings = document.metadata.warnings
   const context = document.job_context
@@ -157,39 +159,16 @@ export function UploadResult({ document }: UploadResultProps) {
         </h2>
         {sections.length === 0 ? (
           <p className="upload-result__empty">
-            No standard resume headings were detected. The raw extracted text is available below.
+            No standard resume sections were detected. The raw extracted text is available below.
           </p>
         ) : (
           <ul className="upload-sections">
-            {sections.map((section, index) => {
-              const key = `${section.heading}-${index}`
-              const isOpen = openSection === key
-              const contentId = `section-content-${index}`
-              return (
-                <li key={key} className="upload-sections__item">
-                  <button
-                    type="button"
-                    className="upload-sections__toggle"
-                    aria-expanded={isOpen}
-                    aria-controls={contentId}
-                    onClick={() => setOpenSection(isOpen ? null : key)}
-                  >
-                    <span>{section.heading}</span>
-                    <span className="upload-sections__meta">
-                      {section.page_number ? `Page ${section.page_number}` : "Document"}
-                      <span aria-hidden="true">{isOpen ? "−" : "+"}</span>
-                    </span>
-                  </button>
-                  {isOpen ? (
-                    <p className="upload-sections__content" id={contentId}>
-                      {section.content || "No content under this heading."}
-                    </p>
-                  ) : null}
-                </li>
-              )
-            })}
+            {sections.map((section, index) => (
+              <SectionCard key={`${section.heading}-${index}`} section={section} index={index} />
+            ))}
           </ul>
         )}
+        <UnclassifiedContent items={unclassified} />
       </section>
 
       {pages.length > 0 ? (

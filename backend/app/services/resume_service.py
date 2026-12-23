@@ -36,12 +36,14 @@ from app.domain.resume_status import (
     ProgressStage,
 )
 from app.normalizers.resume_normalizer import normalize_document
+from app.normalizers.section_taxonomy import COMMON_SECTIONS
 from app.parsers import parser_factory
 from app.parsers.base import DocumentParser, ParsedDocument
 from app.schemas.resume_schema import (
     ExtractedPage,
     ExtractedSection,
     ExtractedTable,
+    ExtractedUnclassifiedContent,
     Extraction,
     IngestionErrorInfo,
     IngestionStatusResponse,
@@ -330,6 +332,13 @@ def ingest_upload(
             _set_stage(
                 repository, document, ProcessingStatus.NORMALIZING, ProgressStage.NORMALIZING
             )
+            normalize_started = time.perf_counter()
+            logger.info(
+                "resume_ingestion.normalization_started document_id=%s pages=%s text_chars=%s",
+                document_id,
+                len(parsed.pages),
+                sum(len(page.text) for page in parsed.pages),
+            )
             normalized = normalize_document(parsed)
             warnings = list(parsed.warnings)
             raw_text = normalized.raw_text
@@ -348,32 +357,64 @@ def ingest_upload(
             ):
                 warnings.append(ExtractionWarning.EMPTY_DOCUMENT.value)
 
+            sections = [
+                ExtractedSection(
+                    heading=section.heading,
+                    content=section.content,
+                    page_number=section.page_number,
+                    canonical_name=section.canonical_name,
+                    entries=section.entries,
+                    subsections=section.subsections,
+                    raw_text=section.raw_text,
+                    page_start=section.page_start,
+                    page_end=section.page_end,
+                    detection_method=section.detection_method,
+                    confidence=section.confidence,
+                )
+                for section in normalized.sections
+            ]
+            unclassified = [
+                ExtractedUnclassifiedContent.model_validate(item)
+                for item in normalized.unclassified_content
+            ]
+            detected_sections: list[str] = []
+            for section in sections:
+                if (
+                    section.canonical_name
+                    and section.canonical_name != "unclassified"
+                    and section.canonical_name not in detected_sections
+                ):
+                    detected_sections.append(section.canonical_name)
+            missing_common_sections = [
+                canonical for canonical in COMMON_SECTIONS if canonical not in detected_sections
+            ]
             extraction = Extraction(
                 raw_text=raw_text,
                 pages=[ExtractedPage.model_validate(page) for page in normalized.pages],
-                sections=[
-                    ExtractedSection(
-                        heading=section.heading,
-                        content=section.content,
-                        page_number=section.page_number,
-                    )
-                    for section in normalized.sections
-                ],
+                sections=sections,
                 tables=[
                     ExtractedTable(page_number=table.page_number, rows=table.rows)
                     for table in normalized.tables
                 ],
+                unclassified_content=unclassified,
             )
             parsed_payload = {
                 "pages": [page.model_dump() for page in extraction.pages],
                 "sections": [section.model_dump() for section in extraction.sections],
                 "tables": [table.model_dump() for table in extraction.tables],
+                "unclassified_content": [
+                    item.model_dump() for item in extraction.unclassified_content
+                ],
             }
             processing_time_ms = max(int((time.perf_counter() - started) * 1000), 0)
+            normalization_time_ms = max(int((time.perf_counter() - normalize_started) * 1000), 0)
             extraction_metadata = {
                 "warnings": warnings,
                 "extraction_method": parsed.extraction_method,
                 "processing_time_ms": processing_time_ms,
+                "detected_sections": detected_sections,
+                "missing_common_sections": missing_common_sections,
+                "candidate_headings": normalized.candidate_headings,
             }
             document.extracted_text = raw_text
             document.parsed_data = parsed_payload
@@ -392,11 +433,38 @@ def ingest_upload(
                 _safe_delete(storage, storage_path)
                 raise DatabaseError(details={"document_id": document_id}) from exc
             logger.info(
+                "resume_ingestion.section_detection_completed document_id=%s pages=%s "
+                "text_chars=%s candidate_headings=%s detected_sections=%s "
+                "unclassified_blocks=%s tables=%s duration_ms=%s",
+                document_id,
+                len(extraction.pages),
+                len(raw_text),
+                len(normalized.candidate_headings),
+                len(detected_sections),
+                len(unclassified),
+                len(normalized.tables),
+                normalization_time_ms,
+            )
+            for section in sections:
+                logger.info(
+                    "resume_ingestion.section_detected document_id=%s canonical=%s "
+                    "heading=%s entries=%s method=%s confidence=%.2f pages=%s-%s",
+                    document_id,
+                    section.canonical_name,
+                    section.heading,
+                    len(section.entries),
+                    section.detection_method,
+                    section.confidence,
+                    section.page_start,
+                    section.page_end,
+                )
+            logger.info(
                 "resume_ingestion.normalization_completed document_id=%s sections=%s tables=%s "
-                "characters=%s warnings=%s",
+                "unclassified=%s characters=%s warnings=%s",
                 document_id,
                 len(normalized.sections),
                 len(normalized.tables),
+                len(unclassified),
                 len(raw_text),
                 len(warnings),
             )

@@ -60,9 +60,15 @@ def test_pdf_multi_page_preserves_page_numbers(tmp_path: Path) -> None:
     assert parsed.page_count == 3
     assert [page.page_number for page in parsed.pages] == [1, 2, 3]
     normalized = normalize_document(parsed)
-    experience = next(section for section in normalized.sections if section.heading == "Experience")
+    experience = next(
+        section for section in normalized.sections if section.canonical_name == "work_experience"
+    )
+    assert experience.heading == "EXPERIENCE"
     assert experience.page_number == 2
-    education = next(section for section in normalized.sections if section.heading == "Education")
+    education = next(
+        section for section in normalized.sections if section.canonical_name == "education"
+    )
+    assert education.heading == "EDUCATION"
     assert education.page_number == 3
 
 
