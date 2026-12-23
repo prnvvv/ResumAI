@@ -107,7 +107,9 @@ _LEADERSHIP_RE = re.compile(
     r"organizer|organiser|convener|governor|senator)\b",
     re.IGNORECASE,
 )
-_LOCATION_WORDS = frozenset({"remote", "hybrid", "onsite", "on-site", "on site", "virtual", "in-person"})
+_LOCATION_WORDS = frozenset(
+    {"remote", "hybrid", "onsite", "on-site", "on site", "virtual", "in-person"}
+)
 _TECH_KEYWORDS: tuple[str, ...] = (
     "Python",
     "Java",
@@ -223,7 +225,9 @@ def _clean_lines(lines: list[str]) -> list[str]:
     return [_normalize_line(line) for line in lines if line and line.strip()]
 
 
-def _vertical_overlap(first: tuple[float, float, float, float], second: tuple[float, float, float, float]) -> float:
+def _vertical_overlap(
+    first: tuple[float, float, float, float], second: tuple[float, float, float, float]
+) -> float:
     overlap = min(first[3], second[3]) - max(first[1], second[1])
     height = min(max(first[3] - first[1], 1.0), max(second[3] - second[1], 1.0))
     return overlap / height
@@ -289,7 +293,6 @@ def _build_entry_lines(
             consumed.add(right_index)
             left.side_texts.extend([right.text, *right.side_texts])
     return [record for index, record in enumerate(records) if index not in consumed]
-
 
 
 def _is_bullet(line: str) -> bool:
@@ -569,9 +572,7 @@ def _line_is_pure_experience_metadata(text: str) -> bool:
     pieces = [piece.strip() for piece in re.split(r"\s*\|\s*", remainder) if piece.strip()]
     if len(pieces) == 1:
         role_matches = list(_ROLE_RE.finditer(remainder))
-        role_at_end = bool(
-            role_matches and len(remainder) - role_matches[-1].end() <= 4
-        )
+        role_at_end = bool(role_matches and len(remainder) - role_matches[-1].end() <= 4)
         return bool(
             "," not in remainder
             and _looks_like_role(remainder)
@@ -579,11 +580,7 @@ def _line_is_pure_experience_metadata(text: str) -> bool:
         )
     return all(
         _looks_like_location_remainder(piece)
-        or (
-            _looks_like_role(piece)
-            and not _looks_like_org(piece)
-            and len(piece.split()) <= 6
-        )
+        or (_looks_like_role(piece) and not _looks_like_org(piece) and len(piece.split()) <= 6)
         for piece in pieces
     )
 
@@ -610,9 +607,7 @@ def _experience_metadata_parts(text: str) -> tuple[str | None, str | None]:
                     return candidate, location
         return None, location
     role_matches = list(_ROLE_RE.finditer(remainder))
-    role_at_end = bool(
-        role_matches and len(remainder) - role_matches[-1].end() <= 4
-    )
+    role_at_end = bool(role_matches and len(remainder) - role_matches[-1].end() <= 4)
     if (
         _looks_like_role(remainder)
         and (not _looks_like_org(remainder) or role_at_end)
@@ -695,8 +690,7 @@ def _group_experience(lines: list[Any]) -> list[list[Any]]:
             r"\b(?:inc|ltd|co|corp|llc|plc)\.$", cleaned, re.IGNORECASE
         )
         pipe_header = bool(
-            re.search(r"\s\|\s|\s+at\s+|@", text, re.IGNORECASE)
-            and not sentence_like
+            re.search(r"\s\|\s|\s+at\s+|@", text, re.IGNORECASE) and not sentence_like
         )
         header_like = bool(
             not dash_bullet
@@ -871,11 +865,7 @@ def _education_institution_and_location(text: str) -> tuple[str | None, str | No
         comma_pieces = [clean_piece(piece) for piece in segment.split(",")]
         comma_pieces = [piece for piece in comma_pieces if piece]
         inst_index = next(
-            (
-                index
-                for index, piece in enumerate(comma_pieces)
-                if _INSTITUTION_RE.search(piece)
-            ),
+            (index for index, piece in enumerate(comma_pieces) if _INSTITUTION_RE.search(piece)),
             None,
         )
         if inst_index is not None:
@@ -887,9 +877,7 @@ def _education_institution_and_location(text: str) -> tuple[str | None, str | No
                     location = candidate
         else:
             institution = segment
-        trailing_pieces = (
-            comma_pieces[inst_index + 1 :] if inst_index is not None else []
-        )
+        trailing_pieces = comma_pieces[inst_index + 1 :] if inst_index is not None else []
         for other in [*trailing_pieces, *pipe_segments[segment_index + 1 :]]:
             if location is not None:
                 break
@@ -932,9 +920,7 @@ def _education_degree_and_field(
         None,
     )
     if degree_segment is not None:
-        comma_parts = [
-            part.strip(" ,;:|\u2013\u2014-") for part in degree_segment.split(",")
-        ]
+        comma_parts = [part.strip(" ,;:|\u2013\u2014-") for part in degree_segment.split(",")]
         containing = next(
             (part for part in comma_parts if _DEGREE_RE.search(part)),
             degree_segment,
@@ -1115,9 +1101,7 @@ def _education_entries(lines: list[Any], confidence: float) -> list[dict[str, An
                 "score": score_match.group(1).strip() if score_match else None,
                 "relevant_coursework": coursework,
                 "details": [
-                    _strip_bullet(line.full_text).strip()
-                    for line in rest
-                    if line.full_text.strip()
+                    _strip_bullet(line.full_text).strip() for line in rest if line.full_text.strip()
                 ],
                 "raw_text": _raw_group(group),
                 "confidence": round(
@@ -1534,11 +1518,7 @@ def _project_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]
 
 
 def _split_skill_values(values: str) -> list[str]:
-    return [
-        item.strip(" .;")
-        for item in re.split(r",|;|\||•", values)
-        if item.strip(" .;")
-    ]
+    return [item.strip(" .;") for item in re.split(r",|;|\||•", values) if item.strip(" .;")]
 
 
 def _skill_value_line(text: str) -> bool:
@@ -1596,9 +1576,7 @@ def _skill_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
             "category": category,
             "skills": [],
             "raw_text": raw_text,
-            "confidence": round(
-                min(confidence, 0.92 if has_category and category else 0.86), 2
-            ),
+            "confidence": round(min(confidence, 0.92 if has_category and category else 0.86), 2),
         }
         entries.append(entry)
         current = entry
@@ -1635,9 +1613,7 @@ def _skill_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
                     and next_line.bbox[0] > current_value_column - 8
                 )
                 previous_comma = bool(
-                    entry["skills"]
-                    and raw_parts
-                    and raw_parts[-1].rstrip().endswith((",", ";"))
+                    entry["skills"] and raw_parts and raw_parts[-1].rstrip().endswith((",", ";"))
                 )
                 if not same_value_column and not previous_comma:
                     break
@@ -2060,8 +2036,7 @@ def _extracurricular_entries(lines: list[Any], confidence: float) -> list[dict[s
         org_like = _looks_like_club_organization(clean)
         role_like = _looks_like_role(clean)
         current_has_org = any(
-            _looks_like_club_organization(_strip_bullet(item.text))
-            for item in current
+            _looks_like_club_organization(_strip_bullet(item.text)) for item in current
         )
         current_has_role = any(
             _looks_like_role(_strip_bullet(item.text))
@@ -2144,17 +2119,13 @@ def _extracurricular_entries(lines: list[Any], confidence: float) -> list[dict[s
                 "date": _raw_date_display(all_text, start_date, end_date),
                 "description": descriptions,
                 "raw_text": _raw_group(group),
-                "confidence": round(
-                    min(confidence, 0.9 if organization and role else 0.8), 2
-                ),
+                "confidence": round(min(confidence, 0.9 if organization and role else 0.8), 2),
             }
         )
     return entries
 
 
-def build_subsections(
-    canonical_name: str, entries: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
+def build_subsections(canonical_name: str, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build lightweight subsection groups for category-based sections."""
     if canonical_name == "technical_skills":
         subsections: list[dict[str, Any]] = []
@@ -2165,16 +2136,8 @@ def build_subsections(
                 subsections.append({"title": title, "items": list(items)})
         return subsections
     if canonical_name == "achievements":
-        certifications = [
-            entry
-            for entry in entries
-            if entry.get("entry_type") == "certification"
-        ]
-        others = [
-            entry
-            for entry in entries
-            if entry.get("entry_type") != "certification"
-        ]
+        certifications = [entry for entry in entries if entry.get("entry_type") == "certification"]
+        others = [entry for entry in entries if entry.get("entry_type") != "certification"]
         if not certifications or not others:
             return []
         achievement_titles = [

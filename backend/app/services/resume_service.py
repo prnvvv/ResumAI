@@ -386,9 +386,7 @@ def ingest_upload(
                 ):
                     detected_sections.append(section.canonical_name)
             missing_common_sections = [
-                canonical
-                for canonical in COMMON_SECTIONS
-                if canonical not in detected_sections
+                canonical for canonical in COMMON_SECTIONS if canonical not in detected_sections
             ]
             extraction = Extraction(
                 raw_text=raw_text,
@@ -409,9 +407,7 @@ def ingest_upload(
                 ],
             }
             processing_time_ms = max(int((time.perf_counter() - started) * 1000), 0)
-            normalization_time_ms = max(
-                int((time.perf_counter() - normalize_started) * 1000), 0
-            )
+            normalization_time_ms = max(int((time.perf_counter() - normalize_started) * 1000), 0)
             extraction_metadata = {
                 "warnings": warnings,
                 "extraction_method": parsed.extraction_method,

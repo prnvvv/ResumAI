@@ -213,9 +213,7 @@ def _match_single_heading(
     # Numbered lines inside a section are usually entries ("4. Additional
     # Projects"). Only promote a numbered line when typography strongly marks
     # it as a heading.
-    if _NUMBERED_HEADING_RE.match(cleaned) and not _is_strong_heading_cue(
-        element, body_font_size
-    ):
+    if _NUMBERED_HEADING_RE.match(cleaned) and not _is_strong_heading_cue(element, body_font_size):
         return None
     if inline_content is not None:
         # Inline headings need a visual heading cue so ordinary content such as
@@ -514,7 +512,9 @@ def _heuristic_should_continue(
     return bool(stripped[:1].islower() and guess is None)
 
 
-def _normalize_heuristic(elements: list[_Element]) -> tuple[list[NormalizedSection], list[dict[str, Any]]]:
+def _normalize_heuristic(
+    elements: list[_Element],
+) -> tuple[list[NormalizedSection], list[dict[str, Any]]]:
     sections: list[NormalizedSection] = []
     unclassified: list[dict[str, Any]] = []
 
@@ -722,12 +722,16 @@ def _is_location_like(text: str) -> bool:
 
 def _is_contact_placeholder(text: str) -> bool:
     cleaned = clean_heading_text(text)
-    if not cleaned or len(cleaned) > 80 or _SENTENCE_END.search(cleaned) or _YEAR_RE.search(cleaned):
+    if (
+        not cleaned
+        or len(cleaned) > 80
+        or _SENTENCE_END.search(cleaned)
+        or _YEAR_RE.search(cleaned)
+    ):
         return False
     words = cleaned.lower().split()
     return 1 <= len(words) <= 5 and any(
-        keyword in words
-        for keyword in ("portfolio", "website", "link", "homepage", "website-link")
+        keyword in words for keyword in ("portfolio", "website", "link", "homepage", "website-link")
     )
 
 
@@ -768,9 +772,7 @@ def _validation_source_lines(document: ParsedDocument) -> list[str]:
     lines: list[str] = []
     for element in _flatten_blocks(document.blocks):
         if element.kind == "table":
-            lines.extend(
-                part.strip() for part in element.text.splitlines() if part.strip()
-            )
+            lines.extend(part.strip() for part in element.text.splitlines() if part.strip())
         elif element.text.strip():
             lines.append(element.text)
     return lines
@@ -783,9 +785,7 @@ def _validation_emitted_lines(
 ) -> list[str]:
     lines: list[str] = []
     for section in sections:
-        lines.extend(
-            line for line in section.raw_text.splitlines() if line.strip()
-        )
+        lines.extend(line for line in section.raw_text.splitlines() if line.strip())
     for item in unclassified_content:
         raw = item.get("raw_text")
         if isinstance(raw, str):
@@ -871,9 +871,7 @@ def _validation_incorrect_assignments(
                     }
                 )
         section_text = "\n".join(
-            _validation_line(line)
-            for line in section.raw_text.splitlines()
-            if line.strip()
+            _validation_line(line) for line in section.raw_text.splitlines() if line.strip()
         )
         heading_key = _validation_line(section.heading)
         for entry in section.entries:
@@ -924,15 +922,11 @@ def _validate_extraction(
         for key, count in emitted_counts.items()
         if key in source_counts and count > source_counts[key]
     ]
-    unexpected_lines = [
-        key for key in emitted_counts if key not in source_counts
-    ]
+    unexpected_lines = [key for key in emitted_counts if key not in source_counts]
     source_line_count = len(source_counts)
     preserved_line_count = max(0, source_line_count - len(set(missing_lines)))
     preservation_ratio = (
-        round(preserved_line_count / source_line_count, 4)
-        if source_line_count
-        else 1.0
+        round(preserved_line_count / source_line_count, 4) if source_line_count else 1.0
     )
     content_preserved = not missing_lines and not duplicate_lines
     unclassified_lines = sum(
@@ -1072,8 +1066,7 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
     leftover_preamble: list[_Element] = []
     candidate_headings: list[str] = []
     occurrence_by_index = {
-        heading_occurrence.index: heading_occurrence
-        for heading_occurrence in remaining_occurrences
+        heading_occurrence.index: heading_occurrence for heading_occurrence in remaining_occurrences
     }
     multi_column_pages = {
         element.page_number
@@ -1114,10 +1107,7 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
             index += next_occurrence.consumed
             continue
         target_section = current_raw_section
-        if (
-            element.page_number in multi_column_pages
-            and element.column_index is not None
-        ):
+        if element.page_number in multi_column_pages and element.column_index is not None:
             target_section = active_by_column.get(element.column_index, current_raw_section)
         if target_section is None:
             leftover_preamble.append(element)

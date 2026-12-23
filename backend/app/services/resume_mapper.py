@@ -101,9 +101,7 @@ def build_integration_payload(document: ResumeDocument) -> dict[str, Any]:
         "raw_text": extraction.raw_text,
         "pages": [page.model_dump() for page in extraction.pages],
         "sections": [section.model_dump() for section in extraction.sections],
-        "unclassified_content": [
-            item.model_dump() for item in extraction.unclassified_content
-        ],
+        "unclassified_content": [item.model_dump() for item in extraction.unclassified_content],
         "tables": [table.model_dump() for table in extraction.tables],
         "job_context": JobContext.model_validate(document.job_context or {}).model_dump(),
         "metadata": {

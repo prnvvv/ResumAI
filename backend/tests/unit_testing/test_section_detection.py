@@ -876,9 +876,7 @@ def test_combined_headings_are_canonicalized_while_separate_sections_stay_distin
     document = _synthetic_document(
         [
             _synthetic_block("WORK EXPERIENCE & LEADERSHIP", y=70, font_size=12),
-            _synthetic_block(
-                "1. Hexaware Technologies, Chennai, India", y=90, x1=196, bold=True
-            ),
+            _synthetic_block("1. Hexaware Technologies, Chennai, India", y=90, x1=196, bold=True),
             _synthetic_block("SDE Intern \u2013 2026", y=90, x=509),
             _synthetic_block("Developed enterprise AI modules.", y=102),
             _synthetic_block("ACHIEVEMENTS", y=130, font_size=12),
@@ -951,12 +949,8 @@ def test_header_preamble_extracts_name_contact_and_bare_profile_links() -> None:
                 "linkedin.com/in/prannavakhanth", y=19.6, x=36, x1=160, font_size=8.97
             ),
             _synthetic_block("Chennai, Tamil Nadu", y=25.8, x=498, x1=576, font_size=8.97),
-            _synthetic_block(
-                "leetcode.com/u/peter-parker", y=32.6, x=36, x1=144, font_size=8.97
-            ),
-            _synthetic_block(
-                "prannavakhanth12@gmail.com", y=38.8, x=458, x1=576, font_size=8.97
-            ),
+            _synthetic_block("leetcode.com/u/peter-parker", y=32.6, x=36, x1=144, font_size=8.97),
+            _synthetic_block("prannavakhanth12@gmail.com", y=38.8, x=458, x1=576, font_size=8.97),
             _synthetic_block("Portfolio Website Link", y=45.5, x=36, x1=118, font_size=8.97),
             _synthetic_block("WORK EXPERIENCE & LEADERSHIP", y=79, font_size=12),
             _synthetic_block("Developed enterprise projects.", y=100),
@@ -989,9 +983,7 @@ def test_projects_are_independent_entries_with_awards_dates_urls_and_optional_de
         "3. Portfolio \u2013 Personal Site https://example.com (2024)",
         "4. Zeta \u2013 Empty Project",
     ]
-    features = [
-        LineFeature(text=line) for line in lines
-    ]
+    features = [LineFeature(text=line) for line in lines]
     # Side award shares the visual row with the KRED title.
     features[2] = LineFeature(text=lines[2], page_number=1, bbox=(36, 30, 240, 40))
     features[3] = LineFeature(text=lines[3], page_number=1, bbox=(458, 30, 576, 40))
@@ -1004,7 +996,9 @@ def test_projects_are_independent_entries_with_awards_dates_urls_and_optional_de
         "Portfolio \u2013 Personal Site",
         "Zeta \u2013 Empty Project",
     ]
-    assert entries[0]["description"] == ["Engineered a platform with LangGraph, Groq, and ChromaDB."]
+    assert entries[0]["description"] == [
+        "Engineered a platform with LangGraph, Groq, and ChromaDB."
+    ]
     assert entries[0]["technologies"] == ["LangGraph", "Groq", "ChromaDB"]
     assert entries[1]["description"] == ["Designed financial risk tooling."]
     assert entries[1]["achievements"] == ["Vashisht Hackathon \u2013 1st Place"]
@@ -1397,9 +1391,7 @@ def test_plain_titlecase_aliases_are_headings_while_body_lines_are_not() -> None
         "FastAPI",
         "research",
     ]
-    assert normalized.sections[1].entries[0]["raw_text"] == (
-        "Python, SQL, FastAPI\nresearch."
-    )
+    assert normalized.sections[1].entries[0]["raw_text"] == ("Python, SQL, FastAPI\nresearch.")
     assert normalized.validation["passed"] is True
 
 
@@ -1517,9 +1509,7 @@ def test_validation_detects_accidental_merges_and_incorrect_assignments() -> Non
             }
         ],
     )
-    merged = _validate_extraction(
-        merged_document, [merged_section], [], [], ["EXPERIENCE"]
-    )
+    merged = _validate_extraction(merged_document, [merged_section], [], [], ["EXPERIENCE"])
     assert merged["content_preservation"]["passed"] is True
     assert merged["classification"]["passed"] is False
     assert merged["classification"]["accidental_merges"] == [
@@ -1544,9 +1534,7 @@ def test_validation_detects_accidental_merges_and_incorrect_assignments() -> Non
         canonical_name="education",
         raw_text="Python",
     )
-    wrong = _validate_extraction(
-        assignment_document, [wrong_section], [], [], ["SKILLS"]
-    )
+    wrong = _validate_extraction(assignment_document, [wrong_section], [], [], ["SKILLS"])
     assert wrong["content_preservation"]["passed"] is True
     assert wrong["classification"]["passed"] is False
     assert wrong["classification"]["incorrect_section_assignments"] == [
@@ -1566,9 +1554,7 @@ def test_validation_detects_accidental_merges_and_incorrect_assignments() -> Non
         raw_text="Python",
         entries=[{"title": "Python", "raw_text": "Invented bullet"}],
     )
-    outside = _validate_extraction(
-        assignment_document, [outside_entry], [], [], ["SKILLS"]
-    )
+    outside = _validate_extraction(assignment_document, [outside_entry], [], [], ["SKILLS"])
     assert outside["content_preservation"]["passed"] is True
     assert outside["classification"]["passed"] is False
     assert outside["classification"]["incorrect_section_assignments"] == [
