@@ -29,10 +29,25 @@ export type ExtractedPage = {
   text: string
 }
 
+export type SectionEntry = Record<string, unknown>
+
 export type ExtractedSection = {
   heading: string
   content: string
   page_number: number | null
+  canonical_name?: string
+  entries?: SectionEntry[]
+  raw_text?: string
+  page_start?: number | null
+  page_end?: number | null
+  detection_method?: string
+  confidence?: number
+}
+
+export type ExtractedUnclassifiedContent = {
+  raw_text: string
+  page_number: number | null
+  reason: string
 }
 
 export type ExtractedTable = {
@@ -45,13 +60,19 @@ export type Extraction = {
   pages: ExtractedPage[]
   sections: ExtractedSection[]
   tables: ExtractedTable[]
+  unclassified_content?: ExtractedUnclassifiedContent[]
 }
 
 export type ExtractionMetadata = {
   warnings: string[]
   extraction_method: string | null
   processing_time_ms: number | null
+  detected_sections?: string[]
+  missing_common_sections?: string[]
+  candidate_headings?: string[]
 }
+
+export type UnclassifiedContent = ExtractedUnclassifiedContent
 
 export type ResumeDocument = {
   document_id: string
