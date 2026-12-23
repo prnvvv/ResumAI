@@ -39,14 +39,16 @@ def _extract_table_rows(table: Table) -> list[list[str]]:
     rows: list[list[str]] = []
     for row in table.rows:
         cells: list[str] = []
-        previous: str | None = None
+        seen_cells: set[int] = set()
         for cell in row.cells:
-            text = " ".join(cell.text.split())
-            # python-docx repeats merged cell text for each spanned grid column.
-            if previous is not None and text == previous:
-                continue
-            cells.append(text)
-            previous = text
+            # python-docx repeats the same underlying cell for merged grid spans.
+            underlying = getattr(cell, "_tc", None)
+            if underlying is not None:
+                cell_id = id(underlying)
+                if cell_id in seen_cells:
+                    continue
+                seen_cells.add(cell_id)
+            cells.append(" ".join(cell.text.split()))
         rows.append(cells)
     return rows
 
