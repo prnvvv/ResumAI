@@ -13,6 +13,7 @@ from app.normalizers.section_entries import (
 )
 from app.normalizers.section_taxonomy import (
     SectionDefinition,
+    canonical_for_heading,
     clean_heading_text,
     definition_for,
     match_heading_line,
@@ -85,6 +86,7 @@ class NormalizedExtraction:
     tables: list[NormalizedTable] = field(default_factory=list)
     unclassified_content: list[dict[str, Any]] = field(default_factory=list)
     candidate_headings: list[str] = field(default_factory=list)
+    validation: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -181,6 +183,23 @@ def _is_heading_style(element: _Element) -> bool:
     return style.startswith("heading") or style in {"title", "subtitle"}
 
 
+_NUMBERED_HEADING_RE = re.compile(
+    r"^\s*(?:(?:section\s+)?\d+(?:\s*[.)\-:]\s*|\s+)|[ivxlcdm]+\s*[.)\-:]\s+)",
+    re.IGNORECASE,
+)
+_PLAIN_HEADING_TEXT_RE = re.compile(r"^[A-Z0-9][^.!?]{0,90}:?$")
+
+
+def _looks_like_plain_heading_text(text: str) -> bool:
+    """Accept title-like heading aliases while rejecting sentence fragments."""
+    cleaned = clean_heading_text(text).strip()
+    if not cleaned or not _PLAIN_HEADING_TEXT_RE.match(cleaned):
+        return False
+    if cleaned[:1].islower() or cleaned.endswith("."):
+        return False
+    return not any(marker in cleaned for marker in ("•", "|", ";", "\t"))
+
+
 def _match_single_heading(
     element: _Element, body_font_size: float | None = None
 ) -> _DetectedHeading | None:
@@ -191,6 +210,13 @@ def _match_single_heading(
     if matched is None:
         return None
     definition, heading, inline_content = matched
+    # Numbered lines inside a section are usually entries ("4. Additional
+    # Projects"). Only promote a numbered line when typography strongly marks
+    # it as a heading.
+    if _NUMBERED_HEADING_RE.match(cleaned) and not _is_strong_heading_cue(
+        element, body_font_size
+    ):
+        return None
     if inline_content is not None:
         # Inline headings need a visual heading cue so ordinary content such as
         # "Languages: Python, SQL" inside a skills block is not promoted.
@@ -204,9 +230,12 @@ def _match_single_heading(
     elif _is_visually_heading(element, body_font_size):
         method = "heading_match"
         confidence = 0.95
-    else:
+    elif _looks_like_plain_heading_text(cleaned):
+        # Plain-text PDFs may lose heading typography entirely.
         method = "heading_match"
         confidence = 0.88
+    else:
+        return None
     return _DetectedHeading(definition, heading, inline_content, method, confidence)
 
 
@@ -731,6 +760,215 @@ def _classify_preamble_elements(
     return header_elements, unclassified_elements
 
 
+def _validation_line(text: str) -> str:
+    return _WHITESPACE.sub(" ", text).strip()
+
+
+def _validation_source_lines(document: ParsedDocument) -> list[str]:
+    lines: list[str] = []
+    for element in _flatten_blocks(document.blocks):
+        if element.kind == "table":
+            lines.extend(
+                part.strip() for part in element.text.splitlines() if part.strip()
+            )
+        elif element.text.strip():
+            lines.append(element.text)
+    return lines
+
+
+def _validation_emitted_lines(
+    sections: list[NormalizedSection],
+    unclassified_content: list[dict[str, Any]],
+    tables: list[NormalizedTable],
+) -> list[str]:
+    lines: list[str] = []
+    for section in sections:
+        lines.extend(
+            line for line in section.raw_text.splitlines() if line.strip()
+        )
+    for item in unclassified_content:
+        raw = item.get("raw_text")
+        if isinstance(raw, str):
+            lines.extend(line for line in raw.splitlines() if line.strip())
+    for table in tables:
+        for row in table.rows:
+            text = " | ".join(cell.strip() for cell in row if cell.strip())
+            if text:
+                lines.append(text)
+    return lines
+
+
+def _validation_missing_lines(
+    source_lines: list[str],
+    emitted_lines: list[str],
+    sections: list[NormalizedSection],
+) -> list[str]:
+    emitted_set = {_validation_line(line) for line in emitted_lines if line.strip()}
+    heading_text = "\n".join(
+        _validation_line(section.heading) for section in sections if section.heading
+    )
+    missing: list[str] = []
+    for raw_line in source_lines:
+        key = _validation_line(raw_line)
+        if not key or key in emitted_set:
+            continue
+        pattern = re.compile(
+            rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])",
+            re.IGNORECASE,
+        )
+        if heading_text and pattern.search(heading_text):
+            continue
+        missing.append(raw_line)
+    return missing
+
+
+def _validation_accidental_merges(
+    sections: list[NormalizedSection],
+) -> list[dict[str, Any]]:
+    merges: list[dict[str, Any]] = []
+    numbered_marker = re.compile(r"(?m)^\s*\d+[.)]\s+(\S.*)$")
+    for section in sections:
+        for entry in section.entries:
+            raw = entry.get("raw_text")
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            marker_lines = [
+                match.group(1)
+                for match in numbered_marker.finditer(raw)
+                if not match.group(1).rstrip().endswith((".", "!", "?"))
+                or len(match.group(1).split()) <= 14
+            ]
+            if len(marker_lines) < 2:
+                continue
+            merges.append(
+                {
+                    "section": section.canonical_name,
+                    "entry": entry.get("title")
+                    or entry.get("name")
+                    or entry.get("organization")
+                    or "",
+                    "reason": "multiple_numbered_entry_markers",
+                    "markers": marker_lines[:4],
+                }
+            )
+    return merges
+
+
+def _validation_incorrect_assignments(
+    sections: list[NormalizedSection],
+) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
+    for section in sections:
+        if section.heading != "Header":
+            matched = canonical_for_heading(section.heading)
+            if matched is not None and matched != section.canonical_name:
+                issues.append(
+                    {
+                        "section": section.canonical_name,
+                        "heading": section.heading,
+                        "reason": "heading_taxonomy_mismatch",
+                        "expected": matched,
+                    }
+                )
+        section_text = "\n".join(
+            _validation_line(line)
+            for line in section.raw_text.splitlines()
+            if line.strip()
+        )
+        heading_key = _validation_line(section.heading)
+        for entry in section.entries:
+            raw = entry.get("raw_text")
+            if not isinstance(raw, str):
+                continue
+            for line in raw.splitlines():
+                key = _validation_line(line)
+                if not key or key in section_text or key == heading_key:
+                    continue
+                issues.append(
+                    {
+                        "section": section.canonical_name,
+                        "entry": entry.get("title")
+                        or entry.get("name")
+                        or entry.get("organization")
+                        or "",
+                        "line": line,
+                        "reason": "entry_content_outside_section",
+                    }
+                )
+    return issues
+
+
+def _validate_extraction(
+    document: ParsedDocument,
+    sections: list[NormalizedSection],
+    unclassified_content: list[dict[str, Any]],
+    tables: list[NormalizedTable],
+    candidate_headings: list[str],
+) -> dict[str, Any]:
+    """Report content preservation separately from classification quality."""
+    source_lines = _validation_source_lines(document)
+    emitted_lines = _validation_emitted_lines(sections, unclassified_content, tables)
+    source_counts: dict[str, int] = {}
+    for raw_line in source_lines:
+        key = _validation_line(raw_line)
+        if key:
+            source_counts[key] = source_counts.get(key, 0) + 1
+    emitted_counts: dict[str, int] = {}
+    for raw_line in emitted_lines:
+        key = _validation_line(raw_line)
+        if key:
+            emitted_counts[key] = emitted_counts.get(key, 0) + 1
+    missing_lines = _validation_missing_lines(source_lines, emitted_lines, sections)
+    duplicate_lines = [
+        key
+        for key, count in emitted_counts.items()
+        if key in source_counts and count > source_counts[key]
+    ]
+    unexpected_lines = [
+        key for key in emitted_counts if key not in source_counts
+    ]
+    source_line_count = len(source_counts)
+    preserved_line_count = max(0, source_line_count - len(set(missing_lines)))
+    preservation_ratio = (
+        round(preserved_line_count / source_line_count, 4)
+        if source_line_count
+        else 1.0
+    )
+    content_preserved = not missing_lines and not duplicate_lines
+    unclassified_lines = sum(
+        len([line for line in str(item.get("raw_text") or "").splitlines() if line.strip()])
+        for item in unclassified_content
+    )
+    classified_lines = sum(
+        len([line for line in section.raw_text.splitlines() if line.strip()])
+        for section in sections
+    )
+    incorrect_assignments = _validation_incorrect_assignments(sections)
+    accidental_merges = _validation_accidental_merges(sections)
+    classification_passed = not incorrect_assignments and not accidental_merges
+    return {
+        "content_preservation": {
+            "source_line_count": source_line_count,
+            "preserved_line_count": preserved_line_count,
+            "preservation_ratio": preservation_ratio,
+            "missing_lines": missing_lines,
+            "duplicate_lines": duplicate_lines,
+            "unexpected_lines": unexpected_lines,
+            "passed": content_preserved,
+        },
+        "classification": {
+            "classified_line_count": classified_lines,
+            "unclassified_line_count": unclassified_lines,
+            "candidate_heading_count": len(candidate_headings),
+            "section_count": len(sections),
+            "incorrect_section_assignments": incorrect_assignments,
+            "accidental_merges": accidental_merges,
+            "passed": classification_passed,
+        },
+        "passed": content_preserved and classification_passed,
+    }
+
+
 def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
     """Convert parser output into the standardized structured extraction schema."""
     pages = [{"page_number": page.page_number, "text": page.text} for page in document.pages]
@@ -755,6 +993,13 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
             tables=tables,
             unclassified_content=heuristic_unclassified,
             candidate_headings=[],
+            validation=_validate_extraction(
+                document,
+                heuristic_sections,
+                heuristic_unclassified,
+                tables,
+                [],
+            ),
         )
 
     # Pull header/contact blocks from the top of every column on the first page,
@@ -941,4 +1186,11 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
         tables=tables,
         unclassified_content=final_unclassified,
         candidate_headings=candidate_headings,
+        validation=_validate_extraction(
+            document,
+            final_sections,
+            final_unclassified,
+            tables,
+            candidate_headings,
+        ),
     )
