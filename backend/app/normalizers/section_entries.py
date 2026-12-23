@@ -1,20 +1,69 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from typing import Any
+
+
+@dataclass(slots=True)
+class LineFeature:
+    """Layout/format metadata aligned with a normalized section line."""
+
+    text: str
+    page_number: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    column_index: int | None = None
+    style: str | None = None
+    is_bold: bool = False
+    font_size: float | None = None
+
+
+@dataclass(slots=True)
+class _EntryLine:
+    text: str
+    raw_text: str
+    page_number: int | None = None
+    bbox: tuple[float, float, float, float] | None = None
+    column_index: int | None = None
+    is_bold: bool = False
+    font_size: float | None = None
+    side_texts: list[str] = field(default_factory=list)
+
+    @property
+    def full_text(self) -> str:
+        parts = [self.text, *self.side_texts]
+        return " | ".join(part for part in parts if part.strip())
+
+    @property
+    def all_raw_text(self) -> str:
+        return "\n".join(part for part in [self.text, *self.side_texts] if part.strip())
+
 
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
-_DATE_TOKEN = rf"(?:{_MONTH}\s*\.?\s*(?:19|20)\d{{2}}|(?:19|20)\d{{2}})"
+_DATE_TOKEN = (
+    rf"(?:{_MONTH}\s*\.?\s*(?<!\d)(?:19|20)\d{{2}}(?!\d)"
+    rf"|(?<!\d)(?:19|20)\d{{2}}(?!\d))"
+)
 _END_TOKEN = rf"(?:{_DATE_TOKEN}|present|current|ongoing|now)"
 _DATE_RANGE_RE = re.compile(
     rf"(?P<start>{_DATE_TOKEN})\s*(?:-|\u2013|\u2014|to|through)\s*(?P<end>{_END_TOKEN})",
     re.IGNORECASE,
 )
+_SHORT_DATE_RANGE_RE = re.compile(
+    rf"(?P<start>{_DATE_TOKEN})\s*(?:-|\u2013|\u2014|to|through)\s*(?P<end>(?<!\d)\d{{2}})\b",
+    re.IGNORECASE,
+)
 _SINGLE_DATE_RE = re.compile(_DATE_TOKEN, re.IGNORECASE)
 _PAREN_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+_PROFILE_LINK_RE = re.compile(
+    r"(?:https?://[^\s,;)]+|(?<![\w.@])(?:github|linkedin|leetcode)\.com/[^\s,;)]+)",
+    re.IGNORECASE,
+)
+_NUMBERED_ENTRY_RE = re.compile(r"^\s*(?P<number>\d+)[.)]\s+")
+_DASH_BULLET_RE = re.compile(r"^\s*(?:[-\u2013\u2014•*●○▪▫](?:\s+|$)|[a-z][.)]\s+)", re.IGNORECASE)
 _BULLET_RE = re.compile(
     r"^\s*(?:[-\u2013\u2014•*●○▪▫](?:\s+|$)|(?:\d+|[a-z])[.)]\s+)",
     re.IGNORECASE,
@@ -29,7 +78,9 @@ _DEGREE_RE = re.compile(
     r"(?:b|m)\.?(?:tech|sc|ca|ba)\b|"
     r"ph\.?\s?d\b|doctor(?:ate)?|"
     r"bachelor(?:'s)?|master(?:'s)?|associate(?:'s)?|"
-    r"diploma|high school|secondary school|bba|mba|bca|mca"
+    r"higher\s+secondary|senior\s+secondary|intermediate|"
+    r"diploma|high school|secondary school|"
+    r"class\s+(?:xii|x|12|10)\b|bba|mba|bca|mca"
     r")",
     re.IGNORECASE,
 )
@@ -125,6 +176,19 @@ _TECH_KEYWORDS: tuple[str, ...] = (
     "Jest",
     "Vitest",
     "Pytest",
+    "LangGraph",
+    "LangChain",
+    "LangFlow",
+    "ChromaDB",
+    "FAISS",
+    "Groq",
+    "n8n",
+    "Hugging Face",
+    "YOLO",
+    "PowerBI",
+    "Matplotlib",
+    "LSTM",
+    "BM25",
 )
 _TECH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (
@@ -138,8 +202,81 @@ _TECH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
+def _normalize_line(line: str) -> str:
+    return re.sub(r"\s+", " ", line).strip()
+
+
 def _clean_lines(lines: list[str]) -> list[str]:
-    return [re.sub(r"\s+", " ", line).strip() for line in lines if line and line.strip()]
+    return [_normalize_line(line) for line in lines if line and line.strip()]
+
+
+def _vertical_overlap(first: tuple[float, float, float, float], second: tuple[float, float, float, float]) -> float:
+    overlap = min(first[3], second[3]) - max(first[1], second[1])
+    height = min(max(first[3] - first[1], 1.0), max(second[3] - second[1], 1.0))
+    return overlap / height
+
+
+def _build_entry_lines(
+    lines: list[str],
+    features: list[LineFeature] | None,
+) -> list[_EntryLine]:
+    records: list[_EntryLine] = []
+    for index, raw_line in enumerate(lines):
+        text = _normalize_line(raw_line) if raw_line else ""
+        if not text:
+            continue
+        feature = features[index] if features is not None and index < len(features) else None
+        records.append(
+            _EntryLine(
+                text=text,
+                raw_text=text,
+                page_number=feature.page_number if feature is not None else None,
+                bbox=feature.bbox if feature is not None else None,
+                column_index=feature.column_index if feature is not None else None,
+                is_bold=feature.is_bold if feature is not None else False,
+                font_size=feature.font_size if feature is not None else None,
+            )
+        )
+    if not any(record.bbox is not None for record in records):
+        return records
+    consumed: set[int] = set()
+    for left_index, left in enumerate(records):
+        if left_index in consumed or left.bbox is None:
+            continue
+        best_right: tuple[float, int, _EntryLine] | None = None
+        for right_index, right in enumerate(records):
+            if (
+                right_index == left_index
+                or right_index in consumed
+                or right.bbox is None
+                or right.page_number != left.page_number
+            ):
+                continue
+            if (
+                left.column_index is not None
+                and right.column_index is not None
+                and left.column_index != right.column_index
+            ):
+                continue
+            gap = right.bbox[0] - left.bbox[2]
+            if gap < 8.0:
+                continue
+            left_height = max(left.bbox[3] - left.bbox[1], 1.0)
+            right_height = max(right.bbox[3] - right.bbox[1], 1.0)
+            if min(left_height, right_height) / max(left_height, right_height) < 0.55:
+                continue
+            if _vertical_overlap(left.bbox, right.bbox) < 0.45:
+                continue
+            # Right-side metadata/annotations are usually much shorter than the
+            # primary line or clearly separated by a large horizontal gap.
+            if best_right is None or gap < best_right[0]:
+                best_right = (gap, right_index, right)
+        if best_right is not None:
+            _, right_index, right = best_right
+            consumed.add(right_index)
+            left.side_texts.extend([right.text, *right.side_texts])
+    return [record for index, record in enumerate(records) if index not in consumed]
+
 
 
 def _is_bullet(line: str) -> bool:
@@ -178,6 +315,13 @@ def _dates_in(text: str) -> tuple[str | None, str | None]:
     range_match = _DATE_RANGE_RE.search(text)
     if range_match:
         return range_match.group("start").strip(), range_match.group("end").strip()
+    short_match = _SHORT_DATE_RANGE_RE.search(text)
+    if short_match:
+        start = short_match.group("start").strip()
+        year_match = re.search(r"(?:19|20)\d{2}", start)
+        prefix = year_match.group(0)[:2] if year_match else "20"
+        end = f"{prefix}{short_match.group('end')}"
+        return start, end
     singles = _SINGLE_DATE_RE.findall(text)
     if len(singles) >= 2:
         return singles[0].strip(), singles[1].strip()
@@ -188,9 +332,11 @@ def _dates_in(text: str) -> tuple[str | None, str | None]:
 
 def _strip_dates(text: str) -> str:
     cleaned = _DATE_RANGE_RE.sub(" ", text)
+    cleaned = _SHORT_DATE_RANGE_RE.sub(" ", cleaned)
     cleaned = _SINGLE_DATE_RE.sub(" ", cleaned)
-    cleaned = _PAREN_RE.sub(" ", cleaned)
-    cleaned = re.sub(r"[\(\)\[\]]", " ", cleaned)
+    # Remove only empty/date-only bracket shells left behind by date removal.
+    # Descriptive parentheticals such as "(Patent No: ...)" or "(VIT)" are data.
+    cleaned = re.sub(r"[\(\[\{]\s*[-\u2013\u2014|,;:/]*\s*[\)\]\}]", " ", cleaned)
     cleaned = re.sub(r"\s*[-\u2013\u2014|,]\s*$", "", cleaned.strip())
     return re.sub(r"\s+", " ", cleaned).strip(" -\u2013\u2014|,;")
 
@@ -264,37 +410,82 @@ def _parse_header(header: str) -> tuple[str | None, str | None, str | None]:
         first_role, second_role = _looks_like_role(first), _looks_like_role(second)
         first_org, second_org = _looks_like_org(first), _looks_like_org(second)
         if first_role and not second_role:
-            return second, first, location
-        if second_role and not first_role:
-            return first, second, location
-        if first_org and not second_org:
-            return first, second, location
-        if second_org and not first_org:
-            return second, first, location
-        return second, first, location
+            org, role = second, first
+        elif (second_role and not first_role) or (first_org and not second_org):
+            org, role = first, second
+        elif second_org and not first_org:
+            org, role = second, first
+        else:
+            org, role = second, first
+        org, extracted_location = _split_org_location(org)
+        return org, role, location or extracted_location
     if _looks_like_role(clean) and not _looks_like_org(clean):
         return None, clean, location
     if _looks_like_org(clean) and not _looks_like_role(clean):
-        return clean, None, location
+        org, extracted_location = _split_org_location(clean)
+        return org, None, location or extracted_location
     return None, clean, location
 
 
-def _group_experience(lines: list[str]) -> list[list[str]]:
-    groups: list[list[str]] = []
-    current: list[str] = []
+def _split_org_location(org: str) -> tuple[str, str | None]:
+    """Split a trailing location from an organization such as 'Acme Technologies, Pune, India'."""
+    if "," not in org:
+        return org, None
+    pieces = [piece.strip() for piece in org.split(",") if piece.strip()]
+    if len(pieces) < 2 or not _looks_like_org(pieces[0]):
+        return org, None
+    candidate = ", ".join(pieces[1:])
+    words = candidate.replace(",", " ").split()
+    if not 1 <= len(words) <= 4:
+        return org, None
+    if any(_looks_like_org(word) or _looks_like_role(word) for word in words):
+        return org, None
+    if any(len(word) > 1 and word.isupper() for word in words):
+        return org, None
+    if any(character.isdigit() for character in candidate):
+        return org, None
+    return pieces[0], candidate
+
+
+def _is_dash_bullet(line: str) -> bool:
+    return bool(_DASH_BULLET_RE.match(line))
+
+
+def _is_numbered_entry(line: str) -> bool:
+    return bool(_NUMBERED_ENTRY_RE.match(line))
+
+
+def _raw_group(group: list[Any]) -> str:
+    return "\n".join(record.all_raw_text for record in group if record.all_raw_text.strip())
+
+
+def _full_text_group(group: list[Any]) -> str:
+    return "\n".join(record.full_text for record in group if record.full_text.strip())
+
+
+def _group_experience(lines: list[Any]) -> list[list[Any]]:
+    groups: list[list[Any]] = []
+    current: list[Any] = []
     for line in lines:
-        bullet = _is_bullet(line)
-        start = _DATE_RANGE_RE.search(line) or _SINGLE_DATE_RE.search(line)
+        full = line.full_text
+        dash_bullet = _is_dash_bullet(line.text)
+        numbered = _is_numbered_entry(line.text) and not line.text.rstrip().endswith((".", "!", "?"))
+        start = (
+            _DATE_RANGE_RE.search(full)
+            or _SHORT_DATE_RANGE_RE.search(full)
+            or _SINGLE_DATE_RE.search(full)
+        )
         header_like = bool(
-            not bullet
-            and line
+            not dash_bullet
+            and line.text
             and (
-                start
-                or re.search(r"\s\|\s|\s+at\s+|@", line, re.IGNORECASE)
+                numbered
+                or start
+                or re.search(r"\s\|\s|\s+at\s+|@", line.text, re.IGNORECASE)
                 or (
                     current
-                    and any(_is_bullet(item) for item in current)
-                    and (_looks_like_role(line) or _looks_like_org(line))
+                    and any(_is_dash_bullet(item.text) for item in current)
+                    and (_looks_like_role(line.text) or _looks_like_org(line.text))
                 )
             )
         )
@@ -310,20 +501,28 @@ def _group_experience(lines: list[str]) -> list[list[str]]:
     return groups
 
 
-def _experience_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+def _experience_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for group in _group_experience(lines):
         header = group[0]
+        header_full = header.full_text
         rest = group[1:]
-        organization, role, location = _parse_header(header)
-        start_date, end_date = _dates_in(header)
+        organization, role, location = _parse_header(header_full)
+        start_date, end_date = _dates_in(header_full)
         if start_date is None and end_date is None:
             for line in rest:
-                start_date, end_date = _dates_in(line)
+                start_date, end_date = _dates_in(line.full_text)
                 if start_date or end_date:
                     break
-        all_text = "\n".join(group)
+        all_text = _full_text_group(group)
         entry_conf = min(confidence, 0.94 if start_date or end_date else 0.8)
+        descriptions = [
+            _strip_bullet(line.text)
+            for line in rest
+            if line.text.strip()
+        ]
+        if not descriptions and header.text.strip():
+            descriptions = [_strip_dates(_strip_bullet(header.text))]
         entries.append(
             {
                 "organization": organization,
@@ -331,30 +530,44 @@ def _experience_entries(lines: list[str], confidence: float) -> list[dict[str, A
                 "location": location,
                 "start_date": start_date,
                 "end_date": end_date,
-                "description": [_strip_bullet(line) for line in rest if line.strip()]
-                or ([_strip_dates(_strip_bullet(header))] if header.strip() else []),
+                "description": descriptions,
                 "technologies": _extract_technologies(all_text),
-                "raw_text": all_text,
+                "raw_text": _raw_group(group),
                 "confidence": round(entry_conf, 2),
             }
         )
     return entries
 
 
-def _education_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
-    groups: list[list[str]] = []
-    current: list[str] = []
+def _education_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    groups: list[list[Any]] = []
+    current: list[Any] = []
     for line in lines:
-        is_degree = bool(_DEGREE_RE.search(line))
-        is_institution = bool(_INSTITUTION_RE.search(line))
-        bullet = _is_bullet(line)
-        current_has_degree = any(_DEGREE_RE.search(item) for item in current)
-        current_has_institution = any(_INSTITUTION_RE.search(item) for item in current)
-        new_entry = bool(
-            not bullet
-            and current
-            and ((is_degree and current_has_degree) or (is_institution and current_has_institution))
+        text = line.text
+        is_degree = bool(_DEGREE_RE.search(text))
+        first_segment = text.split(",", 1)[0]
+        institution_only = bool(
+            _INSTITUTION_RE.search(text)
+            and not (
+                _DEGREE_RE.search(first_segment)
+                and not _INSTITUTION_RE.search(first_segment)
+            )
         )
+        degree_entry = is_degree and not institution_only
+        bullet = _is_dash_bullet(text) or _is_numbered_entry(text)
+        current_has_degree = any(_DEGREE_RE.search(item.text) for item in current)
+        current_has_institution = any(_INSTITUTION_RE.search(item.text) for item in current)
+        if not bullet and current:
+            if institution_only:
+                new_entry = current_has_institution
+            elif degree_entry:
+                new_entry = current_has_degree or (
+                    not current_has_degree and not current_has_institution
+                )
+            else:
+                new_entry = False
+        else:
+            new_entry = False
         if new_entry:
             groups.append(current)
             current = [line]
@@ -367,29 +580,32 @@ def _education_entries(lines: list[str], confidence: float) -> list[dict[str, An
     entries: list[dict[str, Any]] = []
     for group in groups:
         header = group[0]
+        header_text = header.text
         rest = group[1:]
-        start_date, end_date = _dates_in(header)
+        start_date, end_date = _dates_in(header.full_text)
         if start_date is None and end_date is None:
             for line in rest:
-                start_date, end_date = _dates_in(line)
+                start_date, end_date = _dates_in(line.full_text)
                 if start_date or end_date:
                     break
-        all_text = "\n".join(group)
-        clean_header = _strip_dates(_strip_bullet(header))
+        all_text = _full_text_group(group)
+        clean_header = _strip_dates(_strip_bullet(header_text))
         institution_name: str | None = None
-        institution_line = header if _INSTITUTION_RE.search(header) else None
+        institution_line = header_text if _INSTITUTION_RE.search(header_text) else None
         if institution_line is None:
-            institution_line = next((line for line in rest if _INSTITUTION_RE.search(line)), None)
+            institution_line = next((line.text for line in rest if _INSTITUTION_RE.search(line.text)), None)
         if institution_line is not None:
             segments = _split_segments(_strip_dates(_strip_bullet(institution_line)))
             inst_seg = next((seg for seg in segments if _INSTITUTION_RE.search(seg)), None)
             institution_name = inst_seg or _strip_dates(_strip_bullet(institution_line)) or None
-        degree_line = header if _DEGREE_RE.search(header) else None
+        degree_line = header_text if _DEGREE_RE.search(header_text) else None
         if degree_line is None:
-            degree_line = next((line for line in rest if _DEGREE_RE.search(line)), None)
+            degree_line = next((line.text for line in rest if _DEGREE_RE.search(line.text)), None)
         degree_clean = (
             _strip_dates(_strip_bullet(degree_line)) if degree_line is not None else clean_header
         )
+        degree_clean = re.sub(r"\s*\([^)]*\)", " ", degree_clean)
+        degree_clean = re.sub(r"\s+", " ", degree_clean).strip()
         degree_match = _DEGREE_RE.search(degree_clean)
         degree_name: str | None = None
         field_of_study: str | None = None
@@ -424,9 +640,10 @@ def _education_entries(lines: list[str], confidence: float) -> list[dict[str, An
         gpa_match = _GPA_RE.search(all_text)
         coursework = next(
             (
-                _strip_bullet(line).split(":", 1)[1].strip()
+                _strip_bullet(line.text).split(":", 1)[1].strip()
                 for line in group
-                if re.search(r"coursework|relevant courses", line, re.IGNORECASE) and ":" in line
+                if re.search(r"coursework|relevant courses", line.text, re.IGNORECASE)
+                and ":" in line.text
             ),
             None,
         )
@@ -440,8 +657,10 @@ def _education_entries(lines: list[str], confidence: float) -> list[dict[str, An
                 "graduation_date": end_date,
                 "gpa": gpa_match.group(1).strip() if gpa_match else None,
                 "relevant_coursework": coursework,
-                "details": [_strip_bullet(line) for line in rest if line.strip()],
-                "raw_text": all_text,
+                "details": [
+                    _strip_bullet(line.full_text) for line in rest if line.full_text.strip()
+                ],
+                "raw_text": _raw_group(group),
                 "confidence": round(
                     min(confidence, 0.93 if institution_name or degree_name else 0.78), 2
                 ),
@@ -450,63 +669,95 @@ def _education_entries(lines: list[str], confidence: float) -> list[dict[str, An
     return entries
 
 
-def _group_certifications(lines: list[str]) -> list[list[str]]:
-    continuation_re = re.compile(
-        r"^\s*(?:credential|certification\s+(?:id|number|no\.?)|certificate\s+(?:id|number|no\.?)|"
-        r"expiry|expires|expiration|valid\s+(?:until|through|till)|issued|issue\s+date|"
-        r"url|link)\b",
-        re.IGNORECASE,
-    )
-    groups: list[list[str]] = []
-    current: list[str] = []
+_CERT_CONTINUATION_RE = re.compile(
+    r"^\s*(?:credential|certification\s+(?:id|number|no\.?)|certificate\s+(?:id|number|no\.?)|"
+    r"expiry|expires|expiration|valid\s+(?:until|through|till)|issued?|issue\s+date|"
+    r"issuer|issued\s+by|url|link)\b",
+    re.IGNORECASE,
+)
+
+
+def _group_certifications(lines: list[Any]) -> list[list[Any]]:
+    groups: list[list[Any]] = []
+    current: list[Any] = []
     for line in lines:
-        clean = line.strip()
+        clean = line.text.strip()
         if not clean:
             continue
         is_continuation = bool(
             current
             and (
-                continuation_re.match(clean)
+                _CERT_CONTINUATION_RE.match(clean)
                 or _URL_RE.fullmatch(clean)
-                or (_SINGLE_DATE_RE.fullmatch(clean) and not _is_bullet(clean))
+                or (_SINGLE_DATE_RE.fullmatch(clean) and not _is_dash_bullet(clean))
             )
         )
-        bullet = _is_bullet(clean)
+        bullet = _is_dash_bullet(clean) or (_is_numbered_entry(clean) and line.is_bold)
         if bullet or not current or not is_continuation:
             if current and (bullet or not is_continuation):
                 groups.append(current)
-                current = [clean]
+                current = [line]
             elif not current:
-                current = [clean]
+                current = [line]
             else:
-                current.append(clean)
+                current.append(line)
         else:
-            current.append(clean)
+            current.append(line)
     if current:
         groups.append(current)
     return groups
 
 
-def _certification_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+def _cert_parenthetical_issuer(text: str) -> tuple[str, str | None]:
+    """Extract an organization in a trailing parenthetical such as '(Stanford)'."""
+    match = re.search(r"\(([^()]{2,60})\)\s*$", text)
+    if not match:
+        return text, None
+    content = match.group(1).strip()
+    if re.search(r"\b(?:19|20)\d{2}\b", content):
+        return text, None
+    if any(character.isdigit() for character in content):
+        return text, None
+    stripped = text[: match.start()].strip()
+    return stripped, content
+
+
+def _certification_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for group in _group_certifications(lines):
         header = group[0]
-        all_text = "\n".join(group)
-        clean = _strip_bullet(header)
+        all_text = _full_text_group(group)
+        clean = _strip_bullet(header.text)
         if not clean:
             continue
         start_date, end_date = _dates_in(clean)
+        issue_date: str | None = None
+        expiry_date: str | None = None
         if re.search(r"\bexpir", clean, re.IGNORECASE):
             issue_date, expiry_date = start_date, end_date or start_date
         else:
             issue_date = start_date or end_date
             expiry_date = end_date if start_date else None
+        issuer_from_continuation: str | None = None
         for continuation in group[1:]:
-            if re.search(r"\bexpir", continuation, re.IGNORECASE):
-                _, continuation_expiry = _dates_in(continuation)
+            text = continuation.full_text
+            if re.search(r"\bexpir", text, re.IGNORECASE):
+                _, continuation_expiry = _dates_in(text)
                 if continuation_expiry:
                     expiry_date = continuation_expiry
-        base = _strip_dates(clean)
+            if re.search(r"\b(?:issued?\s+(?:on|in)|issue\s+date)\b", text, re.IGNORECASE):
+                _, issued_date = _dates_in(text)
+                if issued_date and not issue_date:
+                    issue_date = issued_date
+            issuer_match = re.search(
+                r"^(?:issued?\s+by|issuer|issued?\s+from|provided\s+by)\s*:?\s*(.+)$",
+                text.strip(),
+                re.IGNORECASE,
+            )
+            if issuer_match:
+                issuer_from_continuation = issuer_match.group(1).strip(" .;,")
+        header_without_paren = re.sub(r"\([^)]*\)", " ", clean)
+        base = _strip_dates(header_without_paren)
         segments = [
             part.strip()
             for part in re.split(r"\s*[|\u2013\u2014]\s*|\s+-\s+|\s+by\s+|\s+from\s+", base)
@@ -516,6 +767,10 @@ def _certification_entries(lines: list[str], confidence: float) -> list[dict[str
             segments = [part.strip() for part in base.split(",") if part.strip()]
         name = segments[0] if segments else base
         issuer = segments[1] if len(segments) > 1 else None
+        if issuer is None:
+            name, issuer = _cert_parenthetical_issuer(name)
+        if issuer_from_continuation:
+            issuer = issuer_from_continuation
         url_match = _URL_RE.search(all_text)
         id_match = re.search(
             r"(?:credential\s+(?:id|number|no\.?)|credential|"
@@ -532,7 +787,7 @@ def _certification_entries(lines: list[str], confidence: float) -> list[dict[str
                 "expiry_date": expiry_date,
                 "credential_id": id_match.group(1) if id_match else None,
                 "credential_url": url_match.group(0) if url_match else None,
-                "raw_text": all_text,
+                "raw_text": _raw_group(group),
                 "confidence": round(
                     min(confidence, 0.9 if len(segments) > 1 or issue_date else 0.78), 2
                 ),
@@ -541,30 +796,50 @@ def _certification_entries(lines: list[str], confidence: float) -> list[dict[str
     return entries
 
 
-def _group_projects(lines: list[str]) -> list[list[str]]:
-    groups: list[list[str]] = []
-    current: list[str] = []
+_PROJECT_SEPARATOR_RE = re.compile(
+    r"^[A-Z0-9][^.!?]{0,70}?\s*(?:[\u2013\u2014]\s*|\s+-\s+|:\s+)\s*"
+    r"(?:an?\s|the\s|[A-Z])"
+)
+_PROJECT_VERB_RE = re.compile(
+    r"\b(?:built|developed|created|designed|engineered|implemented|analy[sz]ed|"
+    r"engineered|led|integrated|automated|trained|deployed)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_project_title(line: Any, current: list[Any]) -> bool:
+    text = line.text
+    stripped = _strip_bullet(text)
+    if not stripped:
+        return False
+    numbered = _is_numbered_entry(text)
+    dash_bullet = _is_dash_bullet(text)
+    if dash_bullet and not numbered:
+        return False
+    if line.is_bold and len(text) <= 140:
+        return True
+    if numbered and len(text) <= 140:
+        return True
+    if _URL_RE.search(text) and len(text) <= 160:
+        return True
+    if " | " in text and len(text) <= 120 and not text.endswith("."):
+        return True
+    if _PROJECT_SEPARATOR_RE.match(text) and len(text) <= 160:
+        return True
+    if current and any(_is_dash_bullet(item.text) for item in current):
+        return len(text) <= 90 and not text.endswith((".", ","))
+    return False
+
+
+def _group_projects(lines: list[Any]) -> list[list[Any]]:
+    groups: list[list[Any]] = []
+    current: list[Any] = []
     for line in lines:
-        bullet = _is_bullet(line)
-        has_marker = bool(
-            _DATE_RANGE_RE.search(line) or _SINGLE_DATE_RE.search(line) or _URL_RE.search(line)
-        )
-        new_header = bool(
-            not bullet
-            and current
-            and (
-                has_marker
-                or (
-                    any(_is_bullet(item) for item in current)
-                    and len(line) <= 90
-                    and not line.endswith((".", ","))
-                )
-            )
-        )
-        if new_header:
-            groups.append(current)
+        title_like = _looks_like_project_title(line, current)
+        if not current:
             current = [line]
-        elif not current:
+        elif title_like:
+            groups.append(current)
             current = [line]
         else:
             current.append(line)
@@ -573,62 +848,161 @@ def _group_projects(lines: list[str]) -> list[list[str]]:
     return groups
 
 
-def _project_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+def _project_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for group in _group_projects(lines):
-        header = _strip_bullet(group[0])
+        header = group[0]
         rest = group[1:]
-        start_date, end_date = _dates_in(header)
-        url_match = _URL_RE.search("\n".join(group))
-        title = _strip_dates(_URL_RE.sub("", header))
+        header_text = header.text
+        start_date, end_date = _dates_in(header.full_text)
+        all_text = _full_text_group(group)
+        url_match = _URL_RE.search(all_text)
+        title = _strip_dates(_URL_RE.sub("", _strip_bullet(header_text)))
         title = re.sub(r"\s+", " ", title).strip(" -\u2013\u2014|,;:")
-        description_lines = [_strip_bullet(line) for line in rest if line.strip()]
-        all_text = "\n".join(group)
+        description_lines = [_strip_bullet(line.text) for line in rest if line.text.strip()]
+        achievements = [
+            side
+            for line in group
+            for side in line.side_texts
+            if side.strip()
+        ]
         entries.append(
             {
-                "title": title or header,
-                "description": description_lines or [header],
+                "title": title or header_text,
+                "description": description_lines,
                 "technologies": _extract_technologies(all_text),
                 "start_date": start_date,
                 "end_date": end_date,
                 "url": url_match.group(0) if url_match else None,
+                "achievements": achievements,
                 "responsibilities": description_lines,
-                "raw_text": all_text,
+                "raw_text": _raw_group(group),
                 "confidence": round(min(confidence, 0.9 if title else 0.78), 2),
             }
         )
     return entries
 
 
-def _skill_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+def _split_skill_values(values: str) -> list[str]:
+    return [
+        item.strip(" .;")
+        for item in re.split(r",|;|\||•", values)
+        if item.strip(" .;")
+    ]
+
+
+def _skill_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
-    for line in lines:
-        clean = _strip_bullet(line)
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        clean = _strip_bullet(line.text)
         if not clean:
+            index += 1
             continue
-        category: str | None = None
-        values = clean
+        raw_parts = [line.all_raw_text]
+        if line.side_texts:
+            category: str | None = clean.strip(" :") or None
+            values = " ".join(line.side_texts)
+            skills = _split_skill_values(values)
+            entry = {
+                "category": category,
+                "skills": skills,
+                "raw_text": "\n".join(raw_parts),
+                "confidence": round(min(confidence, 0.92), 2),
+            }
+            entries.append(entry)
+            # Wrapped value lines share the value column or follow a comma.
+            while index + 1 < len(lines):
+                next_line = lines[index + 1]
+                next_clean = _strip_bullet(next_line.text)
+                if next_line.side_texts or ":" in next_clean:
+                    break
+                same_value_column = bool(
+                    next_line.bbox is not None
+                    and line.bbox is not None
+                    and next_line.bbox[0] > line.bbox[2] + 8
+                )
+                previous_comma = bool(
+                    entries[-1]["skills"] and values.rstrip().endswith((",", ";"))
+                )
+                if not same_value_column and not previous_comma:
+                    break
+                skills = _split_skill_values(next_clean)
+                entries[-1]["skills"].extend(skills)
+                entries[-1]["raw_text"] += "\n" + next_line.all_raw_text
+                values = next_clean
+                index += 1
+            index += 1
+            continue
         if ":" in clean:
             category, values = clean.split(":", 1)
             category = category.strip() or None
-        skills = [item.strip(" .;") for item in re.split(r",|;|\||•", values) if item.strip(" .;")]
+            skills = _split_skill_values(values)
+            entries.append(
+                {
+                    "category": category,
+                    "skills": skills,
+                    "raw_text": line.all_raw_text,
+                    "confidence": round(min(confidence, 0.92 if category else 0.86), 2),
+                }
+            )
+            index += 1
+            continue
+        label_like = (
+            len(clean) <= 40
+            and len(clean.split()) <= 4
+            and "," not in clean
+            and ";" not in clean
+            and not clean.endswith((".", "!", "?"))
+        )
+        if label_like and index + 1 < len(lines):
+            next_line = lines[index + 1]
+            next_clean = _strip_bullet(next_line.text)
+            next_label_like = (
+                len(next_clean) <= 40
+                and len(next_clean.split()) <= 4
+                and "," not in next_clean
+                and ";" not in next_clean
+                and ":" not in next_clean
+            )
+            if next_clean and not next_label_like:
+                entries.append(
+                    {
+                        "category": clean,
+                        "skills": _split_skill_values(" ".join([next_clean, *next_line.side_texts])),
+                        "raw_text": f"{line.all_raw_text}\n{next_line.all_raw_text}",
+                        "confidence": round(min(confidence, 0.92), 2),
+                    }
+                )
+                index += 2
+                continue
         entries.append(
             {
-                "category": category,
-                "skills": skills,
-                "raw_text": line,
-                "confidence": round(min(confidence, 0.92 if category else 0.86), 2),
+                "category": None,
+                "skills": _split_skill_values(clean),
+                "raw_text": line.all_raw_text,
+                "confidence": round(min(confidence, 0.86), 2),
             }
         )
+        index += 1
     return entries
 
 
-def _split_bullet_items(lines: list[str]) -> list[list[str]]:
-    items: list[list[str]] = []
-    current: list[str] = []
+def _split_bullet_items(lines: list[Any]) -> list[list[Any]]:
+    items: list[list[Any]] = []
+    current: list[Any] = []
     for line in lines:
-        bullet = _is_bullet(line)
-        continuation = bool(current and not bullet and line[:1].islower())
+        text = line.text.strip()
+        bullet = _is_dash_bullet(text) or _is_numbered_entry(text)
+        continuation = False
+        if current and not bullet:
+            previous = current[-1].text.strip()
+            continuation = bool(
+                text[:1].islower()
+                or not previous.endswith((".", "!", "?", ":"))
+                or current[-1].side_texts
+            )
         if bullet or not current or not continuation:
             if current:
                 items.append(current)
@@ -640,45 +1014,176 @@ def _split_bullet_items(lines: list[str]) -> list[list[str]]:
     return items
 
 
-def _list_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = []
-    for item in _split_bullet_items(lines):
-        text = " ".join(_strip_bullet(line) for line in item).strip()
-        if not text:
-            continue
-        start_date, end_date = _dates_in(text)
-        entries.append(
-            {
-                "title": _strip_dates(_strip_bullet(item[0])),
-                "description": text,
-                "date": end_date or start_date,
-                "start_date": start_date,
-                "end_date": end_date,
-                "technologies": _extract_technologies(text),
-                "raw_text": "\n".join(item),
-                "confidence": round(min(confidence, 0.82), 2),
-            }
-        )
-    return entries
-
-
-def _summary_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
-    text = "\n".join(lines).strip()
+def _summary_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    texts = [line.text for line in lines]
+    text = "\n".join(texts).strip()
     if not text:
         return []
     return [
         {
-            "text": " ".join(lines),
+            "text": " ".join(texts),
             "raw_text": text,
             "confidence": round(min(confidence, 0.9), 2),
         }
     ]
 
 
-def _language_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
+def _list_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for item in _split_bullet_items(lines):
+        text = " ".join(_strip_bullet(line.full_text) for line in item).strip()
+        if not text:
+            continue
+        start_date, end_date = _dates_in(text)
+        entries.append(
+            {
+                "title": _strip_dates(_strip_bullet(item[0].text)),
+                "description": text,
+                "date": end_date or start_date,
+                "start_date": start_date,
+                "end_date": end_date,
+                "technologies": _extract_technologies(text),
+                "raw_text": _raw_group(item),
+                "confidence": round(min(confidence, 0.82), 2),
+            }
+        )
+    return entries
+
+
+def _achievement_organization(text: str) -> str | None:
+    patterns = (
+        r"\b(?:awarded|presented|issued|recognized|recognised|honou?red)\s+by\s+"
+        r"([A-Za-z0-9&.,' -]+?)(?:\s*(?:[\(\[,;]|$))",
+        r"\b(?:organization|organisation|issuer|awarded\s+by)\s*:\s*([^|;]+)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            value = match.group(1).strip(" ,.;-")
+            if value:
+                return value
+    return None
+
+
+_CERT_SUBSECTION_RE = re.compile(
+    r"^(?:certifications?|certified\s+courses?|courses?\s+and\s+certifications?)"
+    r"\s*:\s*(?P<rest>.+)$",
+    re.IGNORECASE,
+)
+
+
+def _split_top_level_items(text: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for character in text:
+        if character in "([{":
+            depth += 1
+        elif character in ")]}" and depth > 0:
+            depth -= 1
+        if character in ",;" and depth == 0:
+            part = "".join(current).strip(" .;")
+            if part:
+                parts.append(part)
+            current = []
+            continue
+        current.append(character)
+    part = "".join(current).strip(" .;")
+    if part:
+        parts.append(part)
+    return parts
+
+
+def _parse_inline_certification(text: str, confidence: float) -> dict[str, Any] | None:
+    raw = re.sub(r"\s+", " ", _strip_bullet(text)).strip(" .;")
+    if not raw:
+        return None
+    start_date, end_date = _dates_in(raw)
+    base = _strip_dates(raw)
+    name, issuer = _cert_parenthetical_issuer(base)
+    if issuer is None:
+        for separator in (r"\s+[|\u2013\u2014]\s+", r"\s+-\s+", r"\s+by\s+", r"\s+from\s+"):
+            parts = re.split(separator, base, maxsplit=1, flags=re.IGNORECASE)
+            if len(parts) == 2 and all(part.strip() for part in parts):
+                name, issuer = parts[0].strip(), parts[1].strip()
+                break
+    clean_name = name.strip(" ,;|-\u2013\u2014")
+    if not clean_name:
+        return None
+    url_match = _URL_RE.search(raw)
+    id_match = re.search(
+        r"(?:credential\s+(?:id|number|no\.?)|credential|"
+        r"cert(?:ificate|ification)\s+(?:id|number|no\.?))\s*[:#\-]?\s*"
+        r"([A-Za-z0-9][A-Za-z0-9._-]{3,})",
+        raw,
+        re.IGNORECASE,
+    )
+    issue_date = start_date or end_date
+    return {
+        "entry_type": "certification",
+        "name": clean_name,
+        "issuer": issuer,
+        "issue_date": issue_date,
+        "expiry_date": end_date if start_date else None,
+        "credential_id": id_match.group(1) if id_match else None,
+        "credential_url": url_match.group(0) if url_match else None,
+        "raw_text": raw,
+        "confidence": round(min(confidence, 0.84), 2),
+    }
+
+
+def _achievement_title(first_line: str) -> str:
+    cleaned = _strip_dates(first_line)
+    colon_index = cleaned.find(":")
+    paren_index = cleaned.find("(")
+    if colon_index > 0 and (paren_index == -1 or colon_index < paren_index):
+        prefix = cleaned[:colon_index].strip(" ,;|-\u2013\u2014")
+        if prefix and len(prefix.split()) <= 6 and not any(ch.isdigit() for ch in prefix):
+            return prefix
+    return cleaned
+
+
+def _achievement_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for item in _split_bullet_items(lines):
+        raw_text = _raw_group(item)
+        text = " ".join(_strip_bullet(line.full_text) for line in item).strip()
+        text = re.sub(r"\s+", " ", text)
+        if not text:
+            continue
+        first_line = _strip_bullet(item[0].text)
+        certification_match = _CERT_SUBSECTION_RE.match(first_line)
+        if certification_match:
+            rest_parts = [certification_match.group("rest")]
+            rest_parts.extend(_strip_bullet(line.full_text) for line in item[1:])
+            certification_text = re.sub(r"\s+", " ", " ".join(rest_parts)).strip()
+            for segment in _split_top_level_items(certification_text):
+                parsed = _parse_inline_certification(segment, confidence)
+                if parsed is not None:
+                    entries.append(parsed)
+            continue
+        start_date, end_date = _dates_in(text)
+        title = _achievement_title(first_line)
+        entries.append(
+            {
+                "title": title or first_line or text,
+                "description": text,
+                "date": end_date or start_date,
+                "start_date": start_date,
+                "end_date": end_date,
+                "awarding_organization": _achievement_organization(text),
+                "technologies": _extract_technologies(text),
+                "raw_text": raw_text,
+                "confidence": round(min(confidence, 0.82), 2),
+            }
+        )
+    return entries
+
+
+def _language_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for line in lines:
-        clean = _strip_bullet(line)
+        clean = _strip_bullet(line.text)
         if not clean:
             continue
         parts = [part.strip() for part in re.split(r",|;|\||•", clean) if part.strip()]
@@ -702,24 +1207,40 @@ def _language_entries(lines: list[str], confidence: float) -> list[dict[str, Any
     return entries
 
 
-def _contact_entries(lines: list[str], confidence: float) -> list[dict[str, Any]]:
-    text = "\n".join(lines).strip()
+def _contact_entries(lines: list[Any], confidence: float) -> list[dict[str, Any]]:
+    text = "\n".join(line.text for line in lines).strip()
     if not text:
         return []
-    links = _URL_RE.findall(text)
+    links = [link.rstrip(".,;:)]}") for link in _PROFILE_LINK_RE.findall(text)]
     emails = _EMAIL_RE.findall(text)
     phones = _find_phones(text)
     name = None
+    skip_words = {
+        "portfolio",
+        "website",
+        "link",
+        "resume",
+        "curriculum",
+        "vitae",
+        "contact",
+        "location",
+    }
     for line in lines:
+        candidate = line.text.strip()
+        lower = candidate.lower()
         if (
-            line
-            and not _EMAIL_RE.search(line)
-            and not _find_phones(line)
-            and not _URL_RE.search(line)
-            and len(line) <= 80
-            and not line.lower().startswith(("linkedin", "github"))
+            candidate
+            and not _EMAIL_RE.search(candidate)
+            and not _find_phones(candidate)
+            and not _URL_RE.search(candidate)
+            and not _PROFILE_LINK_RE.search(candidate)
+            and ".com" not in lower
+            and "," not in candidate
+            and len(candidate) <= 80
+            and not any(word in lower for word in skip_words)
+            and not lower.startswith(("linkedin", "github", "leetcode"))
         ):
-            name = line.strip()
+            name = candidate
             break
     return [
         {
@@ -733,12 +1254,30 @@ def _contact_entries(lines: list[str], confidence: float) -> list[dict[str, Any]
     ]
 
 
+def build_subsections(
+    canonical_name: str, entries: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Build lightweight subsection groups for category-based sections."""
+    if canonical_name != "technical_skills":
+        return []
+    subsections: list[dict[str, Any]] = []
+    for entry in entries:
+        title = entry.get("category")
+        items = entry.get("skills")
+        if isinstance(title, str) and title and isinstance(items, list) and items:
+            subsections.append({"title": title, "items": list(items)})
+    return subsections
+
+
 def extract_entries(
-    canonical_name: str, lines: list[str], confidence: float
+    canonical_name: str,
+    lines: list[str],
+    confidence: float,
+    features: list[LineFeature] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministically group section lines into section-specific entry objects."""
-    cleaned = _clean_lines(lines)
-    if not cleaned:
+    records = _build_entry_lines(lines, features)
+    if not records:
         return []
     if canonical_name in {
         "work_experience",
@@ -748,24 +1287,24 @@ def extract_entries(
         "positions_of_responsibility",
         "research_experience",
     }:
-        return _experience_entries(cleaned, confidence)
+        return _experience_entries(records, confidence)
     if canonical_name == "education":
-        return _education_entries(cleaned, confidence)
+        return _education_entries(records, confidence)
     if canonical_name == "certifications":
-        return _certification_entries(cleaned, confidence)
+        return _certification_entries(records, confidence)
     if canonical_name == "projects":
-        return _project_entries(cleaned, confidence)
+        return _project_entries(records, confidence)
     if canonical_name == "technical_skills":
-        return _skill_entries(cleaned, confidence)
+        return _skill_entries(records, confidence)
     if canonical_name == "achievements":
-        return _list_entries(cleaned, confidence)
+        return _achievement_entries(records, confidence)
     if canonical_name == "professional_summary":
-        return _summary_entries(cleaned, confidence)
+        return _summary_entries(records, confidence)
     if canonical_name == "languages":
-        return _language_entries(cleaned, confidence)
+        return _language_entries(records, confidence)
     if canonical_name == "contact_information":
-        return _contact_entries(cleaned, confidence)
-    return _list_entries(cleaned, confidence)
+        return _contact_entries(records, confidence)
+    return _list_entries(records, confidence)
 
 
 def heuristic_section_for_line(line: str) -> tuple[str, float] | None:
