@@ -68,20 +68,25 @@ def _extract_lines(page: pymupdf.Page) -> list[_PageItem]:
             if not line_text:
                 continue
             bold = False
+            bold_chars = 0
             weighted_size = 0.0
             total_chars = 0
             for span in spans:
                 text = str(span.get("text", ""))
-                if not text.strip():
+                stripped_text = text.strip()
+                if not stripped_text:
                     continue
                 flags = int(span.get("flags", 0))
                 font_name = str(span.get("font", "")).lower()
                 if flags & _BOLD_FLAG or "bold" in font_name:
-                    bold = True
+                    bold_chars += len(stripped_text)
                 size = span.get("size")
                 if isinstance(size, (int, float)) and size > 0:
-                    weighted_size += float(size) * max(len(text.strip()), 1)
-                    total_chars += max(len(text.strip()), 1)
+                    weighted_size += float(size) * max(len(stripped_text), 1)
+                    total_chars += max(len(stripped_text), 1)
+            # Mixed-span body lines often contain one or two emphasized phrases; treat
+            # a line as bold only when bold spans cover essentially the whole line.
+            bold = total_chars > 0 and bold_chars / total_chars >= 0.9
             bbox = _bbox_tuple(line.get("bbox")) or _bbox_tuple(raw_block.get("bbox"))
             if bbox is None:
                 bbox = (0.0, 0.0, 0.0, 0.0)
@@ -143,21 +148,46 @@ def _looks_like_date_or_marker(text: str) -> bool:
     return bool(_DATE_OR_MARKER_RE.match(stripped))
 
 
+_CONTACT_RE = re.compile(
+    r"[\w.+-]+@[\w-]+\.[\w.-]+|https?://\S+|\b(?:linkedin|github|leetcode)\.com\b",
+    re.IGNORECASE,
+)
+_ANNOTATION_ACTION_RE = re.compile(
+    r"\b(?:built|developed|implemented|designed|created|led|managed|improved|optimized|"
+    r"analy[sz]ed|integrated|achieved|organized|maintained|collaborated|published|"
+    r"engineered|launched|delivered)\b",
+    re.IGNORECASE,
+)
+
+
 def _looks_like_annotation(text: str) -> bool:
     stripped = text.strip()
-    if not stripped or _looks_like_date_or_marker(stripped):
+    if not stripped:
+        return False
+    if _looks_like_date_or_marker(stripped) or _CONTACT_RE.search(stripped):
         return True
-    if len(stripped) > 40 or any(marker in stripped for marker in (";", ":", "!", "?")):
+    if len(stripped) > 40 or any(marker in stripped for marker in (";", "!", "?")):
         return False
     if match_heading_line(stripped) is not None:
         return False
-    words = stripped.split()
-    if not 1 <= len(words) <= 4 or stripped.endswith("."):
+    if stripped.endswith(".") and _ANNOTATION_ACTION_RE.search(stripped):
         return False
+    if ":" in stripped:
+        return not _ANNOTATION_ACTION_RE.search(stripped)
+    words = stripped.split()
+    if not 1 <= len(words) <= 5:
+        return False
+    if _ANNOTATION_ACTION_RE.search(stripped):
+        return False
+    # Right-aligned roles, dates, locations, awards and metrics such as
+    # "SDE Intern - 2026", "Vashisht Hackathon - 1st Place" or "CGPA: 9.08/10".
     return all(
-        word[:1].isupper() or word.lower() in {"of", "in", "on", "at", "de", "la"}
+        word[:1].isupper()
+        or word[:1].isdigit()
+        or word.lower() in {"of", "in", "on", "at", "de", "la"}
+        or any(character.isdigit() for character in word)
         for word in words
-        if word[:1].isalpha()
+        if word[:1].isalpha() or word[:1].isdigit()
     )
 
 
@@ -257,6 +287,29 @@ def _assign_column(
     return None
 
 
+def _layout_row_order(items: list[_PageItem]) -> list[_PageItem]:
+    """Sort lines top-to-bottom and cluster same visual rows left-to-right."""
+    ordered = sorted(items, key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
+    if len(ordered) < 2:
+        return ordered
+    rows: list[list[_PageItem]] = []
+    row_center = 0.0
+    row_tolerance = 0.0
+    for item in ordered:
+        height = max(item.bbox[3] - item.bbox[1], 1.0)
+        center = (item.bbox[1] + item.bbox[3]) / 2.0
+        tolerance = max(height * 0.6, 3.0)
+        if rows and abs(center - row_center) <= min(tolerance, row_tolerance):
+            rows[-1].append(item)
+            row_center = sum((it.bbox[1] + it.bbox[3]) / 2.0 for it in rows[-1]) / len(rows[-1])
+            row_tolerance = max(row_tolerance, tolerance)
+        else:
+            rows.append([item])
+            row_center = center
+            row_tolerance = tolerance
+    return [item for row in rows for item in sorted(row, key=lambda it: (it.bbox[0], it.bbox[1]))]
+
+
 def _order_page_items(items: list[_PageItem], page_width: float) -> list[_PageItem]:
     if not items:
         return []
@@ -270,7 +323,9 @@ def _order_page_items(items: list[_PageItem], page_width: float) -> list[_PageIt
     if tree.split is None:
         for item in items:
             item.column_index = 0
-        return sorted(items, key=lambda item: (round(item.bbox[1], 1), round(item.bbox[0], 1)))
+        # Tables are rare in single-column documents; keep lines in row order.
+        non_lines = [item for item in items if item.kind != "line"]
+        return [*_layout_row_order(lines), *non_lines]
 
     column_count = _number_column_leaves(tree)
     columns: dict[int, list[_PageItem]] = {index: [] for index in range(column_count)}
