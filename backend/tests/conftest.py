@@ -40,6 +40,34 @@ def make_pdf(pages: list[list[str]] | None = None, *, encrypt_password: str | No
     return raw
 
 
+def make_positioned_pdf(
+    pages: list[list[tuple[float, float, str]]],
+) -> bytes:
+    """Build a synthetic PDF by placing lines at explicit page coordinates."""
+    document = pymupdf.open()
+    for items in pages:
+        page = document.new_page()
+        for x, y, text in items:
+            page.insert_text((x, y), text, fontsize=11, fontname="helv")
+    raw = document.tobytes()
+    document.close()
+    return raw
+
+
+def make_layout_docx(cells: list[list[str]]) -> bytes:
+    """Build a synthetic DOCX whose body includes a multi-column layout table."""
+    document = DocxDocument()
+    document.add_paragraph("Ada Lovelace")
+    document.add_paragraph("ada@example.com")
+    table = document.add_table(rows=len(cells), cols=len(cells[0]))
+    for row_index, row in enumerate(cells):
+        for column_index, value in enumerate(row):
+            table.cell(row_index, column_index).text = value
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
 def make_docx(
     paragraphs: list[tuple[str, str | None, bool, float | None]],
 ) -> bytes:
@@ -159,6 +187,49 @@ def make_table_pdf() -> bytes:
                 (x0 + column_index * col_width + 4, y0 + row_index * row_height + 16),
                 cell,
                 fontsize=11,
+                fontname="helv",
+            )
+    for row_index in range(len(rows) + 1):
+        page.draw_line(
+            (x0, y0 + row_index * row_height),
+            (x0 + 2 * col_width, y0 + row_index * row_height),
+        )
+    for column_index in range(3):
+        page.draw_line(
+            (x0 + column_index * col_width, y0),
+            (x0 + column_index * col_width, y0 + len(rows) * row_height),
+        )
+    raw = document.tobytes()
+    document.close()
+    return raw
+
+
+def make_two_column_table_pdf() -> bytes:
+    """Build a two-column PDF where the right column contains a ruled table."""
+    document = pymupdf.open()
+    page = document.new_page()
+    left_lines = [
+        "EDUCATION",
+        "B.Tech",
+        "University ABC",
+        "SKILLS",
+        "Python, SQL",
+    ]
+    for index, line in enumerate(left_lines):
+        page.insert_text((72, 110 + index * 20), line, fontsize=11, fontname="helv")
+    page.insert_text((340, 110), "PROJECTS", fontsize=11, fontname="helv")
+    rows = [
+        ["Project", "Stack"],
+        ["Resume Parser", "Python, FastAPI"],
+        ["Portfolio", "React"],
+    ]
+    x0, y0, col_width, row_height = 340.0, 126.0, 90.0, 22.0
+    for row_index, row in enumerate(rows):
+        for column_index, cell in enumerate(row):
+            page.insert_text(
+                (x0 + column_index * col_width + 3, y0 + row_index * row_height + 14),
+                cell,
+                fontsize=9,
                 fontname="helv",
             )
     for row_index in range(len(rows) + 1):
