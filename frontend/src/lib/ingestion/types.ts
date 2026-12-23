@@ -31,12 +31,18 @@ export type ExtractedPage = {
 
 export type SectionEntry = Record<string, unknown>
 
+export type SectionSubsection = {
+  title: string
+  items: string[]
+}
+
 export type ExtractedSection = {
   heading: string
   content: string
   page_number: number | null
   canonical_name?: string
   entries?: SectionEntry[]
+  subsections?: SectionSubsection[]
   raw_text?: string
   page_start?: number | null
   page_end?: number | null
