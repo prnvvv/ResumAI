@@ -124,7 +124,10 @@ const CSS =
   ".bkm-speck{background-color:var(--blue);background-image:radial-gradient(circle at 30% 40%,rgba(255,255,255,.14) 0 1.2px,transparent 1.8px),radial-gradient(circle at 70% 60%,rgba(0,0,0,.22) 0 1.6px,transparent 2.3px),radial-gradient(circle at 50% 50%,rgba(255,255,255,.08) 0 2.4px,transparent 3px);background-size:37px 41px,53px 47px,113px 97px}" +
   ".bkm-hit:focus-visible{outline:2px solid var(--butter);outline-offset:3px}" +
   ".bkm-word{position:absolute;left:18px;right:18px;top:clamp(18px,3.5vh,44px)}" +
-  ".bkm-word svg{display:block;width:100%;height:auto;overflow:visible}" +
+  ".bkm-word svg{display:block;width:100%;height:auto;overflow:visible;position:relative;z-index:2}" +
+  ".bkm-word-stickers{position:absolute;inset:0;pointer-events:none}" +
+  ".bkm-word-stickers--behind{z-index:1}" +
+  ".bkm-word-stickers--front{z-index:3}" +
   ".bkm-word .bkm-glyph{fill:none;stroke:var(--butter);stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:2}" +
   ".bkm-hit{cursor:pointer;outline:none}" +
   ".bkm-cast{position:absolute;inset:0;z-index:3;pointer-events:none}" +
@@ -137,27 +140,33 @@ const CSS =
   ".bkm-rae .bkm-cast__pose{transform:rotate(8deg)}" +
   ".bkm-jo{left:calc(50% - clamp(160px,18vw,264px) - clamp(118px,10.5vw,176px));top:52%;width:clamp(104px,10.5vw,176px)}" +
   ".bkm-jo .bkm-cast__pose{transform:rotate(-14deg)}" +
-  ".bkm-stk-brain{left:calc(18px + (100% - 36px) * 0.073);top:calc(clamp(18px,3.5vh,44px) - (100% - 36px) * 0.01);width:clamp(68px,7vw,105px);transform:translate(-50%,-30%)}" +
-  ".bkm-stk-brain .bkm-cast__pose{transform:rotate(-6deg)}" +
+  /* Stickers positioned relative to .bkm-word (the wordmark box = letter reference) */
+  ".bkm-stk{position:absolute;pointer-events:auto;transform:translate(-50%,-50%)}" +
+  ".bkm-stk .bkm-cast__pose{transform-origin:50% 85%}" +
+  ".bkm-stk-brain{left:9.5%;top:60%;width:clamp(72px,7.5vw,118px)}" +
+  ".bkm-stk-brain .bkm-cast__pose{transform:rotate(-4deg)}" +
   ".bkm-stk-brain-char:hover,.bkm-stk-brain-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pen{left:calc(18px + (100% - 36px) * 0.359);top:calc(clamp(18px,3.5vh,44px) + (100% - 36px) * 0.01);width:clamp(58px,5.8vw,88px);transform:translate(-50%,-20%)}" +
-  ".bkm-stk-pen .bkm-cast__pose{transform:rotate(12deg)}" +
+  ".bkm-stk-keywords{left:23.5%;top:66%;width:clamp(68px,7vw,110px)}" +
+  ".bkm-stk-keywords .bkm-cast__pose{transform:rotate(-2deg)}" +
+  ".bkm-stk-keywords-char:hover,.bkm-stk-keywords-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
+  ".bkm-stk-pen{left:36.5%;top:10%;width:clamp(58px,5.8vw,92px)}" +
+  ".bkm-stk-pen .bkm-cast__pose{transform:rotate(10deg)}" +
   ".bkm-stk-pen-char:hover,.bkm-stk-pen-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pages{left:calc(18px + (100% - 36px) * 0.672);top:calc(clamp(18px,3.5vh,44px) + (100% - 36px) * 0.06);width:clamp(72px,7.2vw,112px);transform:translate(-50%,-20%)}" +
-  ".bkm-stk-pages .bkm-cast__pose{transform:rotate(4deg)}" +
+  ".bkm-stk-pages{left:66.5%;top:10%;width:clamp(76px,7.6vw,120px)}" +
+  ".bkm-stk-pages .bkm-cast__pose{transform:rotate(3deg)}" +
   ".bkm-stk-pages-char:hover,.bkm-stk-pages-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-bulb{left:calc(18px + (100% - 36px) * 0.839);top:calc(clamp(18px,3.5vh,44px) - (100% - 36px) * 0.04);width:clamp(52px,5.2vw,80px);transform:translate(-50%,-20%)}" +
-  ".bkm-stk-bulb .bkm-cast__pose{transform:rotate(10deg)}" +
+  ".bkm-stk-bulb{left:84.2%;top:2%;width:clamp(56px,5.6vw,90px)}" +
+  ".bkm-stk-bulb .bkm-cast__pose{transform:rotate(4deg)}" +
   ".bkm-stk-bulb-char:hover,.bkm-stk-bulb-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-offer{left:calc(18px + (100% - 36px) * 0.959);top:calc(clamp(18px,3.5vh,44px) + (100% - 36px) * 0.0);width:clamp(62px,6.2vw,96px);transform:translate(-50%,-20%)}" +
-  ".bkm-stk-offer .bkm-cast__pose{transform:rotate(-4deg)}" +
-  ".bkm-stk-offer-char:hover,.bkm-stk-offer-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-coffee{left:calc(50% + clamp(280px,26vw,420px) - clamp(10px,1vw,18px));top:calc(50% + clamp(30px,5vh,70px));width:clamp(68px,6.8vw,105px)}" +
+  ".bkm-stk-coffee{left:80.5%;top:62%;width:clamp(66px,6.8vw,106px)}" +
   ".bkm-stk-coffee .bkm-cast__pose{transform:rotate(-8deg)}" +
   ".bkm-stk-coffee-char:hover,.bkm-stk-coffee-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-keywords{left:calc(50% - clamp(280px,26vw,420px) - clamp(60px,6vw,90px));top:calc(50% + clamp(0px,1vh,20px));width:clamp(74px,7.4vw,114px)}" +
-  ".bkm-stk-keywords .bkm-cast__pose{transform:rotate(6deg)}" +
-  ".bkm-stk-keywords-char:hover,.bkm-stk-keywords-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
+  ".bkm-stk-offer{left:95.8%;top:8%;width:clamp(64px,6.4vw,100px)}" +
+  ".bkm-stk-offer .bkm-cast__pose{transform:rotate(-6deg)}" +
+  ".bkm-stk-offer-char:hover,.bkm-stk-offer-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
+  ".bkm-speed{position:absolute;width:clamp(18px,2vw,30px);height:3px;border-radius:3px;background:var(--butter);opacity:.85;pointer-events:none}" +
+  ".bkm-speed::before,.bkm-speed::after{content:'';position:absolute;left:6px;height:3px;border-radius:3px;background:var(--butter)}" +
+  ".bkm-speed::before{top:-8px;width:70%}.bkm-speed::after{top:8px;width:55%}" +
   ".bkm-char{transform-box:fill-box;transform-origin:50% 85%}" +
   ".bkm-char .bkm-limb{stroke:var(--ink);stroke-width:3.2;stroke-linecap:round;fill:none}" +
   ".bkm-char .bkm-hand{fill:var(--butter);stroke:var(--ink);stroke-width:2.2}" +
@@ -246,7 +255,7 @@ const CSS =
   "@media (hover:hover) and (pointer:fine){.bkm-cursor{display:block}}" +
   ".bkm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
   "@media (max-width:1180px){.bkm-case{left:2px;top:4px;width:clamp(78px,9vw,112px)}.bkm-rae{right:2.5%;top:40%;width:clamp(80px,9.5vw,112px)}.bkm-jo{left:calc(50% - clamp(120px,21vw,180px) - 108px);top:54%;width:clamp(92px,11vw,132px)}}" +
-  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-case{left:0px;top:2px;width:74px}.bkm-rae{display:none}.bkm-jo{left:2.5%;top:auto;bottom:13%;width:94px}.bkm-stk-pages,.bkm-stk-pen,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:calc(10px + (100% - 20px) * 0.073);top:calc(22px - (100% - 20px) * 0.01);width:54px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
+  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-case{left:0px;top:2px;width:74px}.bkm-rae{display:none}.bkm-jo{left:2.5%;top:auto;bottom:13%;width:94px}.bkm-stk-pages,.bkm-stk-pen,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:10%;top:62%;width:54px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
   "@media (prefers-reduced-motion:reduce){.bkm-root *{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}}"
 
 const SIG =
@@ -431,62 +440,64 @@ export default function BunkumWordmarkHero({
       <section aria-label={brand + ", resume intelligence"} >
         <div ref={reg("word")} className="bkm-word">
           <h1 className="bkm-sr">{brand}</h1>
+          <div className="bkm-word-stickers bkm-word-stickers--behind" aria-hidden="true">
+            <div className="bkm-cast__item bkm-stk bkm-stk-pen">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-pen-char" data-cursor="Write" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgPen} alt="" loading="lazy" draggable={false} />
+                </div>
+              </div>
+            </div>
+          </div>
           <svg viewBox={"0 0 " + VB_W + " " + vbh} aria-hidden="true">
             <clipPath id={clipId}><rect x={-20} y={0} width={VB_W + 40} height={vbh + 500} /></clipPath>
             <g clipPath={"url(#" + clipId + ")"}>
               {WORD.map((ch, i) => (<path key={i} className="bkm-glyph" ref={reg("l" + i)} d={glyph(ch, cellX(i), CELLS[i], base, base)} strokeWidth={T} />))}
             </g>
           </svg>
-        </div>
-
-        <div className="bkm-cast" aria-hidden="true">
-
-          <div className="bkm-cast__item bkm-stk-brain">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-brain-char" data-cursor="Think" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgBrain} alt="" loading="lazy" draggable={false} />
+          <div className="bkm-word-stickers bkm-word-stickers--front" aria-hidden="true">
+            <div className="bkm-cast__item bkm-stk bkm-stk-brain">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-brain-char" data-cursor="Think" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgBrain} alt="" loading="lazy" draggable={false} />
+                </div>
+              </div>
+              <span className="bkm-speed" style={{ right: "88%", top: "46%" }} />
+            </div>
+            <div className="bkm-cast__item bkm-stk bkm-stk-keywords">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-keywords-char" data-cursor="Catch" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgKeywords} alt="" loading="lazy" draggable={false} />
+                </div>
+              </div>
+              <span className="bkm-speed" style={{ right: "90%", top: "44%" }} />
+            </div>
+            <div className="bkm-cast__item bkm-stk bkm-stk-pages">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-pages-char" data-cursor="Polish" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgPages} alt="" loading="lazy" draggable={false} />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-pen">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-pen-char" data-cursor="Write" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgPen} alt="" loading="lazy" draggable={false} />
+            <div className="bkm-cast__item bkm-stk bkm-stk-bulb">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-bulb-char" data-cursor="Idea!" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgBulb} alt="" loading="lazy" draggable={false} />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-pages">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-pages-char" data-cursor="Polish" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgPages} alt="" loading="lazy" draggable={false} />
+            <div className="bkm-cast__item bkm-stk bkm-stk-coffee">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-coffee-char" data-cursor="Sip" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgCoffee} alt="" loading="lazy" draggable={false} />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-bulb">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-bulb-char" data-cursor="Idea!" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgBulb} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-offer">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-offer-char" data-cursor="Nice!" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgOffer} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-coffee">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-coffee-char" data-cursor="Sip" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgCoffee} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
-          <div className="bkm-cast__item bkm-stk-keywords">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-stk-keywords-char" data-cursor="Catch" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgKeywords} alt="" loading="lazy" draggable={false} />
+            <div className="bkm-cast__item bkm-stk bkm-stk-offer">
+              <div className="bkm-cast__pose">
+                <div className="bkm-hit bkm-char bkm-stk-offer-char" data-cursor="Nice!" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
+                  <img src={imgOffer} alt="" loading="lazy" draggable={false} />
+                </div>
               </div>
             </div>
           </div>
