@@ -1,6 +1,4 @@
-﻿import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
-import imgClip from "@/assets/bunkum/paper_clip.png"
-import imgTie from "@/assets/bunkum/neck_tie.png"
+﻿import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import imgPages from "@/assets/bunkum/pink_pages.png"
 import imgBrain from "@/assets/bunkum/brain.png"
 import imgBulb from "@/assets/bunkum/idea_bulb.png"
@@ -272,8 +270,7 @@ export default function BunkumWordmarkHero({
   }
   const clipId = "bkm-clip" + useId().replace(/[^a-zA-Z0-9]/g, "")
   const [base, setBase] = useState(280)
-  const [toast, setToast] = useState({ text: "", on: false })
-  const toastTimer = useRef(0)
+  const [toast] = useState({ text: "", on: false })
   const s = useRef({
     W: 0, H: 0, base: 280, wordX: 0, wordW: 1,
     centres: WORD.map(() => 0), hs: WORD.map(() => 280), tg: WORD.map(() => 280),
@@ -300,11 +297,7 @@ export default function BunkumWordmarkHero({
     if (!el) return
     if (on !== el.hasAttribute(name)) on ? el.setAttribute(name, "") : el.removeAttribute(name)
   }
-  const say = (text: string) => {
-    setToast({ text, on: true })
-    window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast((t) => ({ ...t, on: false })), 2800)
-  }
+
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return
@@ -314,7 +307,7 @@ export default function BunkumWordmarkHero({
     sync()
     rm.addEventListener("change", sync)
     fp.addEventListener("change", sync)
-    return () => { rm.removeEventListener("change", sync); fp.removeEventListener("change", sync); window.clearTimeout(toastTimer.current) }
+    return () => { rm.removeEventListener("change", sync); fp.removeEventListener("change", sync) }
   }, [])
 
   const frame = (now: number) => {
@@ -425,16 +418,6 @@ export default function BunkumWordmarkHero({
   const onDown = (ev: ReactPointerEvent<HTMLDivElement>) => { const st = s.current; if (ev.pointerType !== "mouse") { st.touching = true; st.px = ev.clientX; st.py = ev.clientY; schedule() } }
   const onUp = (ev: ReactPointerEvent<HTMLDivElement>) => { if (ev.pointerType !== "mouse") { s.current.touching = false; schedule() } }
 
-  const poke = () => {
-    const st = s.current
-    if (st.fall > 0) return
-    st.pokes += 1
-    if (letsGo(st.pokes) && !st.still) { st.fall = 1; st.fvy = -0.4; say("The offer envelope let go. It's fine, it bounces.") }
-    else { st.gw += (st.pokes % 2 ? 1 : -1) * (2.2 + Math.random()); if (st.pokes === 3) say("Careful. He's not very strong.") }
-    schedule()
-  }
-  const pokeKey = (ev: ReactKeyboardEvent) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); poke() } }
-  const boing = (ev: { currentTarget: Element }) => { const el = ev.currentTarget; el.removeAttribute("data-boing"); window.requestAnimationFrame(() => window.requestAnimationFrame(() => el.setAttribute("data-boing", ""))); jolt(el as HTMLElement) }
   const jolt = (el: HTMLElement | SVGElement) => { el.setAttribute("data-jolt", ""); window.setTimeout(() => el.removeAttribute("data-jolt"), 700) }
 
   const vbh = vbH(base)
@@ -457,29 +440,6 @@ export default function BunkumWordmarkHero({
         </div>
 
         <div className="bkm-cast" aria-hidden="true">
-          <div className="bkm-cast__item bkm-case">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-case-char" data-cursor="Let's work" onClick={boing} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgTie} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
-
-          <div className="bkm-cast__item bkm-rae">
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-rae-char" data-cursor="Polish me" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgPages} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
-
-          <div className="bkm-cast__item bkm-jo" ref={reg("hanger")}>
-            <div className="bkm-cast__pose">
-              <div className="bkm-hit bkm-char bkm-jo-char" role="button" tabIndex={0} aria-label="Poke the paper clip" data-cursor="Poke" onClick={poke} onKeyDown={pokeKey} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                <img src={imgClip} alt="" loading="lazy" draggable={false} />
-              </div>
-            </div>
-          </div>
 
           <div className="bkm-cast__item bkm-stk-brain">
             <div className="bkm-cast__pose">
