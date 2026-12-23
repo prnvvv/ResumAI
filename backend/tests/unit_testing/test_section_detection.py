@@ -292,3 +292,155 @@ def test_structured_docx_produces_typed_entries_in_order(tmp_path: Path) -> None
     assert skills.entries[1]["skills"] == ["Docker", "Git", "FastAPI"]
 
 
+def test_no_heading_docx_uses_low_confidence_heuristics_and_preserves_unknown_content(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "no-headings.docx"
+    raw_docx = make_no_heading_docx()
+    path.write_bytes(raw_docx)
+    normalized = normalize_document(DocxParser().parse(path))
+
+    assert normalized.candidate_headings == []
+    assert normalized.sections
+    assert all(section.detection_method == "heuristic" for section in normalized.sections)
+    assert all(section.confidence <= 0.68 for section in normalized.sections)
+    canonical_names = [section.canonical_name for section in normalized.sections]
+    assert canonical_names == [
+        "contact_information",
+        "work_experience",
+        "education",
+        "certifications",
+        "projects",
+        "achievements",
+        "technical_skills",
+    ]
+    unclassified_texts = [item["raw_text"] for item in normalized.unclassified_content]
+    assert "Ada Lovelace" in unclassified_texts
+    assert "Some completely unknown text that fits nowhere" in unclassified_texts
+    assert all(item["reason"] == "no_section_match" for item in normalized.unclassified_content)
+
+    # Every original line remains in either a section or unclassified content.
+    preserved = normalized.raw_text
+    assert "Built backend APIs with Python and SQL." in preserved
+    work = next(s for s in normalized.sections if s.canonical_name == "work_experience")
+    assert work.entries and work.entries[0]["organization"] == "Analytical Engines"
+    assert "Built backend APIs with Python and SQL." in work.raw_text
+
+
+def test_two_column_pdf_preserves_reading_order_and_entries(tmp_path: Path) -> None:
+    path = tmp_path / "two-column.pdf"
+    path.write_bytes(make_two_column_pdf())
+    parsed = PdfParser().parse(path)
+    normalized = normalize_document(parsed)
+
+    assert [section.canonical_name for section in normalized.sections] == [
+        "education",
+        "technical_skills",
+    ]
+    assert normalized.sections[0].page_start == 1
+    assert normalized.sections[0].page_end == 1
+    education = normalized.sections[0].entries[0]
+    assert education["institution"] == "University of Example"
+    assert education["degree"] == "B.S."
+    assert education["field_of_study"] == "Computer Science"
+    assert (education["start_date"], education["end_date"]) == ("2020", "2024")
+    assert normalized.sections[1].heading == "SKILLS"
+    assert "Python, SQL" in normalized.sections[1].raw_text
+
+
+def test_table_pdf_preserves_table_rows_and_section_text(tmp_path: Path) -> None:
+    path = tmp_path / "table.pdf"
+    path.write_bytes(make_table_pdf())
+    normalized = normalize_document(PdfParser().parse(path))
+
+    assert len(normalized.tables) == 1
+    assert normalized.tables[0].page_number == 1
+    assert normalized.tables[0].rows == [
+        ["Project", "Stack"],
+        ["Resume Parser", "Python, FastAPI"],
+        ["Portfolio", "React"],
+    ]
+    projects = next(section for section in normalized.sections if section.heading == "PROJECTS")
+    assert projects.canonical_name == "projects"
+    assert "Resume Parser | Python, FastAPI" in projects.raw_text
+    assert "Portfolio | React" in projects.raw_text
+    assert projects.entries
+    assert "Python" in projects.entries[0]["technologies"]
+
+
+def test_multipage_pdf_records_section_page_range_and_preserves_order(tmp_path: Path) -> None:
+    path = tmp_path / "multi.pdf"
+    path.write_bytes(
+        make_pdf(
+            [
+                ["ADA LOVELACE", "SUMMARY", "Engineer building reliable systems."],
+                ["More summary detail on page two.", "EDUCATION", "B.S. Computer Science"],
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+    summary = next(
+        section
+        for section in normalized.sections
+        if section.canonical_name == "professional_summary"
+    )
+    assert summary.heading == "SUMMARY"
+    assert summary.page_start == 1
+    assert summary.page_end == 2
+    assert "More summary detail on page two." in summary.raw_text
+    assert summary.entries[0]["text"] == (
+        "Engineer building reliable systems. More summary detail on page two."
+    )
+    education = next(
+        section for section in normalized.sections if section.canonical_name == "education"
+    )
+    assert education.page_start == 2
+    assert education.page_end == 2
+    assert list(normalized.pages[1].keys()) == ["page_number", "text"]
+
+
+def test_entry_extraction_edge_cases() -> None:
+    contact = extract_entries(
+        "contact_information",
+        ["Jane Doe", "jane@example.com", "+91 98765 43210", "2020 - 2024"],
+        0.9,
+    )
+    assert contact[0]["name"] == "Jane Doe"
+    assert contact[0]["phone"] == "+91 98765 43210"
+
+    certifications = extract_entries(
+        "certifications",
+        [
+            "AWS Certified Developer, Amazon Web Services (2022)",
+            "Credential ID: ABC123456",
+            "https://example.com/credential",
+            "Expires: Dec 2025",
+            "Certified Kubernetes Administrator | CNCF | 2023",
+        ],
+        0.9,
+    )
+    assert len(certifications) == 2
+    assert certifications[0]["credential_id"] == "ABC123456"
+    assert certifications[0]["credential_url"] == "https://example.com/credential"
+    assert certifications[0]["expiry_date"] == "Dec 2025"
+    assert certifications[1]["name"] == "Certified Kubernetes Administrator"
+
+    languages = extract_entries("languages", ["English (Native), Spanish: B2"], 0.9)
+    assert [(item["name"], item["proficiency"]) for item in languages] == [
+        ("English", "Native"),
+        ("Spanish", "B2"),
+    ]
+
+    skills = extract_entries("technical_skills", ["Languages: Python, SQL, C/C++"], 0.9)
+    assert skills[0]["category"] == "Languages"
+    assert skills[0]["skills"] == ["Python", "SQL", "C/C++"]
+
+    education = extract_entries(
+        "education",
+        ["I want to be an engineer", "B.Tech in Computer Science, Example Institute (2019 - 2023)"],
+        0.9,
+    )
+    degree_entries = [entry for entry in education if entry["degree"]]
+    assert len(degree_entries) == 1
+    assert degree_entries[0]["degree"] == "B.Tech"
+    assert degree_entries[0]["field_of_study"] == "Computer Science"
