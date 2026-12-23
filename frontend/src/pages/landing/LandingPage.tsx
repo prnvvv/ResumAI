@@ -1,62 +1,14 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { AUTH_PATHS, navigate } from "@/pages/auth/router";
 import "@/styles/landing/landing.css";
-
-const WORD = ["R", "E", "S", "U", "M", "A", "I"] as const;
-const T = 30;
-const CELLS = [96, 86, 86, 96, 106, 96, 52] as const;
-const GAP = 3;
-const PAD = 0;
-const VB_W = PAD * 2 + CELLS.reduce((a, b) => a + b, 0) + GAP * (CELLS.length - 1);
-const cellX = (i: number) => PAD + CELLS.slice(0, i).reduce((a, b) => a + b, 0) + GAP * i;
-const cellMid = (i: number) => cellX(i) + CELLS[i] / 2;
-const STRETCH = 1.75;
-const NEAR = 0.14;
-const FAR = 0.46;
-const TAU = 105;
-const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
-const approach = (cur: number, target: number, dt: number, tau: number) => target + (cur - target) * Math.exp(-Math.max(0, dt) / tau);
-const f = (n: number) => (Math.round(n * 10) / 10).toString();
-const pullAt = (d: number, W: number) => (W > 0 ? clamp01((FAR * W - Math.abs(d)) / ((FAR - NEAR) * W)) : 0);
-
-function glyph(ch: string, ox: number, w: number, h: number, base: number) {
-  h = Math.max(h, base);
-  const a = ox + T / 2;
-  const b = ox + w - T / 2;
-  const top = T / 2;
-  const bot = h - T / 2;
-  const bb = base - T / 2;
-  const r = (b - a) / 2;
-  switch (ch) {
-    case "R": {
-      const m = top + (bb - top) * 0.46;
-      const bu = b - 6;
-      const ru = Math.min(r * 0.92, (m - top) / 2);
-      return "M" + f(a) + " 0V" + f(h) + "M" + f(a) + " " + f(top) + "H" + f(bu - ru) + "A" + f(ru) + " " + f(ru) + " 0 0 1 " + f(bu) + " " + f(top + ru) + "V" + f(m - ru) + "A" + f(ru) + " " + f(ru) + " 0 0 1 " + f(bu - ru) + " " + f(m) + "H" + f(a) + "M" + f(a + (b - a) * 0.45) + " " + f(m) + "L" + f(b) + " " + f(h);
-    }
-    case "E":
-      return "M" + f(b) + " " + f(top) + "H" + f(a) + "V" + f(bot) + "H" + f(b) + "M" + f(a) + " " + f(top + (bb - top) * 0.48) + "H" + f(b - 8);
-    case "S": {
-      const m = top + (bb - top) * 0.48;
-      const ru = (m - top) / 2;
-      const rl = (bot - m) / 2;
-      return "M" + f(b) + " " + f(top + ru * 0.6) + "A" + f(ru) + " " + f(ru) + " 0 0 0 " + f(a + ru) + " " + f(top) + "H" + f(b - ru * 0.2) + "M" + f(a + ru) + " " + f(top) + "A" + f(ru) + " " + f(ru) + " 0 0 0 " + f(a) + " " + f(top + ru) + "V" + f(m - ru) + "A" + f(ru) + " " + f(ru) + " 0 0 0 " + f(a + ru) + " " + f(m) + "H" + f(b - rl) + "A" + f(rl) + " " + f(rl) + " 0 0 1 " + f(b) + " " + f(m + rl) + "V" + f(bot - rl) + "A" + f(rl) + " " + f(rl) + " 0 0 1 " + f(b - rl) + " " + f(bot) + "H" + f(a);
-    }
-    case "U":
-      return "M" + f(a) + " 0V" + f(bot - r) + "A" + f(r) + " " + f(r) + " 0 0 0 " + f(b) + " " + f(bot - r) + "V0";
-    case "M": {
-      const v = top + (bb - top) * 0.56;
-      return "M" + f(a) + " " + f(h) + "V" + f(top) + "L" + f((a + b) / 2) + " " + f(v) + "L" + f(b) + " " + f(top) + "V" + f(h) + "M" + f(a) + " " + f(top) + "V0M" + f(b) + " " + f(top) + "V0";
-    }
-    case "A": {
-      const mid = top + (bb - top) * 0.62;
-      return "M" + f(a) + " " + f(h) + "V" + f(top + r) + "A" + f(r) + " " + f(r) + " 0 0 1 " + f(b) + " " + f(top + r) + "V" + f(h) + "M" + f(a) + " " + f(mid) + "H" + f(b);
-    }
-    case "I":
-      return "M" + f((a + b) / 2) + " 0V" + f(h);
-  }
-  return "";
-}
+import BunkumWordmarkHero from "@/components/ui/bunkum-wordmark-hero";
+import { Dropzone } from "@/components/upload/Dropzone";
+import { AlertIcon, ShieldIcon, SpinnerIcon, UploadIcon, XIcon } from "@/components/upload/icons";
+import { ApiError, uploadResume } from "@/lib/ingestion/api";
+import { saveGuestSession } from "@/lib/ingestion/session";
+import type { JobContextInput } from "@/lib/ingestion/types";
+import { formatBytes, validateResumeFile } from "@/lib/ingestion/validation";
+import { useAuthSession } from "@/lib/supabase/useAuthSession";
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(() =>
@@ -95,82 +47,6 @@ function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; 
   );
 }
 
-function Wordmark() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const pathRefs = useRef<(SVGPathElement | null)[]>([]);
-  const state = useRef({ w: 1, centres: WORD.map(() => 0), hs: WORD.map(() => 240), tg: WORD.map(() => 240), base: 240, px: null as number | null, over: false, raf: 0, last: 0, reduced: false });
-  const [base, setBase] = useState(240);
-  const reduced = usePrefersReducedMotion();
-  useEffect(() => { state.current.reduced = reduced; }, [reduced]);
-
-  useEffect(() => {
-    const wrap = wrapRef.current;
-    const svg = svgRef.current;
-    if (!wrap || !svg) return;
-    const st = state.current;
-    const measure = () => {
-      const r = svg.getBoundingClientRect();
-      st.w = r.width || 1;
-      const scale = st.w / VB_W;
-      st.centres = WORD.map((_, i) => cellMid(i) * scale);
-      const nextBase = Math.max(160, Math.min(320, Math.round((window.innerHeight * 0.32) / (scale || 1))));
-      if (nextBase !== st.base) {
-        st.base = nextBase;
-        st.hs = WORD.map(() => nextBase);
-        st.tg = WORD.map(() => nextBase);
-        setBase(nextBase);
-      }
-    };
-    const frame = (now: number) => {
-      st.raf = 0;
-      const dt = st.last ? Math.min(64, now - st.last) : 16;
-      st.last = now;
-      const rect = svg.getBoundingClientRect();
-      const px = !st.reduced && st.over && st.px !== null ? st.px - rect.left : null;
-      let busy = false;
-      for (let i = 0; i < WORD.length; i++) {
-        const target = px === null ? st.base : st.base * (1 + (STRETCH - 1) * pullAt((st.centres[i] ?? 0) - px, st.w));
-        st.tg[i] = target;
-        st.hs[i] = st.reduced ? st.tg[i] : approach(st.hs[i], st.tg[i], dt, TAU);
-        if (Math.abs(st.hs[i] - st.tg[i]) > 0.3) busy = true;
-        const pth = pathRefs.current[i];
-        if (pth) pth.setAttribute("d", glyph(WORD[i], cellX(i), CELLS[i], st.hs[i], st.base));
-      }
-      if (busy) st.raf = window.requestAnimationFrame(frame);
-    };
-    const schedule = () => { if (!st.raf) st.raf = window.requestAnimationFrame(frame); };
-    measure();
-    for (let i = 0; i < WORD.length; i++) {
-      const pth = pathRefs.current[i];
-      if (pth) pth.setAttribute("d", glyph(WORD[i], cellX(i), CELLS[i], st.base, st.base));
-    }
-    const ro = new ResizeObserver(() => { measure(); schedule(); });
-    ro.observe(wrap);
-    window.addEventListener("resize", measure);
-    const onMove = (e: PointerEvent) => { st.over = true; st.px = e.clientX; schedule(); };
-    const onLeave = () => { st.over = false; st.px = null; schedule(); };
-    svg.addEventListener("pointermove", onMove);
-    svg.addEventListener("pointerleave", onLeave);
-    return () => {
-      ro.disconnect(); window.removeEventListener("resize", measure);
-      svg.removeEventListener("pointermove", onMove); svg.removeEventListener("pointerleave", onLeave);
-      if (st.raf) window.cancelAnimationFrame(st.raf);
-    };
-  }, []);
-
-  const vbh = Math.ceil(base * STRETCH + 6);
-  return (
-    <div ref={wrapRef} className="landing-hero__wordmark" aria-hidden="true">
-      <svg ref={svgRef} viewBox={`0 0 ${VB_W} ${vbh}`}>
-        {WORD.map((ch, i) => (
-          <path key={i} ref={(el) => { pathRefs.current[i] = el; }} d={glyph(ch, cellX(i), CELLS[i], base, base)} strokeWidth={T} />
-        ))}
-      </svg>
-    </div>
-  );
-}
-
 function IconScan() {
   return (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M17 4h2a1 1 0 0 1 1 1v2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/><path d="M7 20H5a1 1 0 0 1-1-1v-2"/><circle cx="11" cy="11" r="3"/><path d="m13.5 13.5 2.5 2.5"/></svg>);
 }
@@ -191,28 +67,6 @@ function IconCheck() {
 }
 
 
-function StickerBriefcase({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 120 100" fill="none" aria-hidden="true">
-      <path d="M18 34h84a8 8 0 0 1 8 8v42a8 8 0 0 1-8 8H18a8 8 0 0 1-8-8V42a8 8 0 0 1 8-8Z" fill="#FFE98A" stroke="#0C0C10" strokeWidth="3"/>
-      <path d="M42 34V24a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v10" stroke="#0C0C10" strokeWidth="3"/>
-      <path d="M10 56h100" stroke="#0C0C10" strokeWidth="3"/>
-      <rect x="52" y="50" width="16" height="12" rx="3" fill="#2731E8" stroke="#0C0C10" strokeWidth="2.5"/>
-      <path d="M24 72h18" stroke="#2731E8" strokeWidth="2.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
-function StickerMagnifier({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 120 120" fill="none" aria-hidden="true">
-      <circle cx="50" cy="48" r="28" fill="#FFF8DE" stroke="#0C0C10" strokeWidth="3"/>
-      <circle cx="50" cy="48" r="20" fill="#D7EEFF" stroke="#2731E8" strokeWidth="2.5"/>
-      <path d="M71 69l28 28" stroke="#0C0C10" strokeWidth="7" strokeLinecap="round"/>
-      <path d="M42 48h16M50 40v16" stroke="#2731E8" strokeWidth="2.5" strokeLinecap="round"/>
-      <path d="M38 36c4-6 10-8 16-6" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
-    </svg>
-  );
-}
 function StickerSpark({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 100 100" fill="none" aria-hidden="true">
@@ -220,18 +74,6 @@ function StickerSpark({ className }: { className?: string }) {
       <path d="M50 30v16M42 38h16" stroke="#2731E8" strokeWidth="2.8" strokeLinecap="round"/>
       <circle cx="82" cy="24" r="5" fill="#D7F5A5" stroke="#0C0C10" strokeWidth="2"/>
       <circle cx="18" cy="78" r="4" fill="#FFD8CF" stroke="#0C0C10" strokeWidth="2"/>
-    </svg>
-  );
-}
-function StickerCard({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 140 110" fill="none" aria-hidden="true">
-      <rect x="10" y="18" width="120" height="78" rx="10" fill="#FFF8DE" stroke="#0C0C10" strokeWidth="3"/>
-      <path d="M10 38h120" stroke="#0C0C10" strokeWidth="2.5"/>
-      <circle cx="32" cy="60" r="10" fill="#D7EEFF" stroke="#2731E8" strokeWidth="2"/>
-      <path d="M50 54h40M50 64h28" stroke="#2731E8" strokeWidth="2.5" strokeLinecap="round"/>
-      <path d="M96 72l6 6 12-14" stroke="#1A6A2A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M24 26h10" stroke="#2731E8" strokeWidth="2.5" strokeLinecap="round"/>
     </svg>
   );
 }
@@ -243,18 +85,6 @@ function StickerCheck({ className }: { className?: string }) {
     </svg>
   );
 }
-function StickerKeyword({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 150 90" fill="none" aria-hidden="true">
-      <rect x="8" y="18" width="88" height="30" rx="15" fill="#FFE98A" stroke="#0C0C10" strokeWidth="2.5" transform="rotate(-6 52 33)"/>
-      <text x="24" y="38" fontFamily="ui-monospace,monospace" fontSize="14" fontWeight="700" fill="#0D137A" transform="rotate(-6 52 33)">React</text>
-      <rect x="54" y="48" width="86" height="30" rx="15" fill="#D7EEFF" stroke="#0C0C10" strokeWidth="2.5" transform="rotate(7 97 63)"/>
-      <text x="70" y="68" fontFamily="ui-monospace,monospace" fontSize="14" fontWeight="700" fill="#0D137A" transform="rotate(7 97 63)">Python</text>
-    </svg>
-  );
-}
-
-
 const STEPS = [
   {
     num: "01",
@@ -294,118 +124,238 @@ function go(path: string) {
   };
 }
 
-export default function LandingPage() {
-  const reduced = usePrefersReducedMotion();
-  useEffect(() => { document.title = "ResumAI ? Make your resume work harder"; }, []);
-
-  const scrollToFeatures = (e: MouseEvent<HTMLAnchorElement>) => {
+function scrollToId(id: string, reduced: boolean) {
+  return (e: MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
-    const el = document.getElementById("features");
+    const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   };
+}
+
+const EMPTY_CONTEXT: Pick<JobContextInput, "job_description" | "target_role"> = {
+  job_description: "",
+  target_role: "",
+};
+
+function isPdfName(name: string) {
+  return name.toLowerCase().endsWith(".pdf");
+}
+
+type UploadPhase = "idle" | "uploading" | "done" | "error";
+
+function ResumeUploadSection() {
+  const { session } = useAuthSession();
+  const accessToken = session?.access_token ?? null;
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [jobDescription, setJobDescription] = useState(EMPTY_CONTEXT.job_description);
+  const [targetRole, setTargetRole] = useState(EMPTY_CONTEXT.target_role);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [phase, setPhase] = useState<UploadPhase>("idle");
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
+
+  const handleFile = useCallback((file: File) => {
+    if (phase === "uploading") return;
+    const v = validateResumeFile(file);
+    if (!v.ok) {
+      setSelectedFile(null);
+      setValidationError(v.message);
+      setUploadError(null);
+      return;
+    }
+    setValidationError(null);
+    setUploadError(null);
+    setSelectedFile(file);
+  }, [phase]);
+
+  const clearFile = () => {
+    if (phase === "uploading") return;
+    setSelectedFile(null);
+    setValidationError(null);
+  };
+
+
+
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedFile || phase === "uploading") return;
+    const v = validateResumeFile(selectedFile);
+    if (!v.ok) { setValidationError(v.message); return; }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setPhase("uploading");
+    setProgress(0);
+    setUploadError(null);
+    setValidationError(null);
+
+    try {
+      const outcome = await uploadResume({
+        file: selectedFile,
+        jobContext: {
+          job_description: jobDescription,
+          target_role: targetRole,
+          company_name: "",
+          experience_level: "",
+          additional_context: "",
+        },
+        auth: { accessToken },
+        onProgress: setProgress,
+        signal: controller.signal,
+      });
+      setProgress(100);
+      if (outcome.guestToken) {
+        saveGuestSession({ documentId: outcome.document.document_id, guestToken: outcome.guestToken });
+        setPhase("done");
+        navigate("/upload");
+        return;
+      }
+      setPhase("done");
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "aborted") {
+        setUploadError("Upload cancelled. Nothing was saved.");
+      } else {
+        setUploadError(err instanceof ApiError ? err.message : "Something went wrong while uploading. Please try again.");
+      }
+      setPhase("error");
+    } finally {
+      abortRef.current = null;
+    }
+  };
+
+  return (
+    <section className="landing-section landing-section--upload" id="upload" aria-labelledby="upload-heading">
+      <div className="landing-section__inner">
+        <div className="landing-upload__head">
+          <p className="landing-eyebrow">Try it now</p>
+          <h2 id="upload-heading" className="landing-heading landing-heading--ink">Upload your resume for instant insights.</h2>
+          <p className="landing-lead landing-lead--ink">Get a clear read on your resume before you apply. No account needed.</p>
+        </div>
+
+        <div className="landing-upload">
+          <div className="landing-upload__main">
+            <p className="landing-upload__label">Your resume <span className="landing-upload__req">(required)</span></p>
+            <Dropzone disabled={phase === "uploading"} hasFile={Boolean(selectedFile)} onFile={handleFile} />
+
+            {selectedFile ? (
+              <div className="landing-upload__file" aria-label="Selected file">
+                <span className="landing-upload__file-badge">{isPdfName(selectedFile.name) ? "PDF" : "DOCX"}</span>
+                <div className="landing-upload__file-info">
+                  <p className="landing-upload__file-name">{selectedFile.name}</p>
+                  <p className="landing-upload__file-meta">{formatBytes(selectedFile.size)} · ready to analyse</p>
+                </div>
+                <button type="button" className="landing-upload__file-remove" onClick={clearFile} disabled={phase === "uploading"} aria-label={`Remove ${selectedFile.name}`}>
+                  <XIcon className="upload-icon" />
+                </button>
+              </div>
+            ) : null}
+
+            {validationError ? (
+              <div className="landing-upload__notice landing-upload__notice--error" role="alert">
+                <AlertIcon className="upload-icon" />
+                <p>{validationError}</p>
+              </div>
+            ) : null}
+
+            <p className="landing-upload__trust">
+              <ShieldIcon className="upload-icon upload-icon--sm" />
+              <span>PDF or DOCX, up to 10 MB. Private by default.</span>
+            </p>
+          </div>
+
+          <form className="landing-upload__side" onSubmit={onSubmit} noValidate>
+            <p className="landing-upload__label">Target role <span className="landing-upload__opt">(optional)</span></p>
+            <p className="landing-upload__hint">Add context so the analysis can be more relevant.</p>
+
+            <label className="landing-upload__field">
+              <span className="landing-upload__field-label">Job description</span>
+              <textarea
+                className="landing-upload__textarea"
+                rows={6}
+                placeholder="Paste the job description you're targeting…"
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                disabled={phase === "uploading"}
+              />
+            </label>
+
+            <label className="landing-upload__field">
+              <span className="landing-upload__field-label">Target role</span>
+              <input
+                className="landing-upload__input"
+                type="text"
+                placeholder="e.g. Frontend Engineer"
+                value={targetRole}
+                onChange={(e) => setTargetRole(e.target.value)}
+                disabled={phase === "uploading"}
+              />
+            </label>
+
+            {phase === "uploading" ? (
+              <div className="landing-upload__progress" role="status">
+                <div className="landing-upload__progress-row">
+                  <span className="landing-upload__progress-label">
+                    <SpinnerIcon className="upload-icon upload-spin" />
+                    {progress >= 95 ? "Processing your resume…" : `Uploading ${progress}%`}
+                  </span>
+                  <button type="button" className="landing-upload__cancel" onClick={() => abortRef.current?.abort()}>Cancel</button>
+                </div>
+                <div className="landing-upload__progress-track" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                  <div className="landing-upload__progress-bar" style={{ transform: `scaleX(${Math.max(progress, 4) / 100})` }} />
+                </div>
+              </div>
+            ) : null}
+
+            {uploadError ? (
+              <div className="landing-upload__notice landing-upload__notice--error" role="alert">
+                <AlertIcon className="upload-icon" />
+                <p>{uploadError}</p>
+              </div>
+            ) : null}
+
+            <button type="submit" className="landing-btn landing-btn--primary landing-upload__submit" disabled={!selectedFile || phase === "uploading"} aria-busy={phase === "uploading"}>
+              {phase === "uploading" ? <SpinnerIcon className="upload-icon upload-spin" /> : <UploadIcon className="upload-icon" />}
+              <span>{phase === "uploading" ? "Analysing your resume…" : "Analyse my resume"}</span>
+              {phase !== "uploading" ? <span aria-hidden="true">→</span> : null}
+            </button>
+            <p className="landing-upload__submit-note">You’ll see your extracted resume details right after upload.</p>
+          </form>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ACCOUNT_PERKS = [
+  { title: "Save resume versions", text: "Keep every tailored resume and come back to it anytime." },
+  { title: "Track application history", text: "See what you’ve analysed and where you’ve applied." },
+  { title: "Personalized profile & recommendations", text: "Build a profile that powers smarter, role-aware suggestions." },
+  { title: "Job-aware tailoring over time", text: "Refine your resume for different roles without starting over." },
+];
+
+export default function LandingPage() {
+  const reduced = usePrefersReducedMotion();
+  useEffect(() => { document.title = "ResumAI - Make your resume work harder"; }, []);
 
   return (
     <div className="landing">
       <a className="landing-skip" href="#main">Skip to content</a>
 
       <header className="landing-nav" aria-label="Primary">
-        <a className="landing-brand" href="/" onClick={go("/")} aria-label="ResumAI home">
-          <span>ResumAI</span>
-          <small>?2026</small>
-        </a>
         <nav className="landing-nav__actions" aria-label="Account">
+          <a className="landing-pill landing-pill--ghost" href="#upload" onClick={scrollToId("upload", reduced)}>Analyse a resume</a>
           <a className="landing-pill landing-pill--ghost" href={AUTH_PATHS.login} onClick={go(AUTH_PATHS.login)}>Sign in</a>
           <a className="landing-pill landing-pill--solid" href={AUTH_PATHS.signup} onClick={go(AUTH_PATHS.signup)}>Get started</a>
         </nav>
       </header>
 
       <main id="main">
-        <section className="landing-hero" aria-label="ResumAI resume intelligence">
-          <p className="landing-hero__kicker">AI-powered resume intelligence</p>
-          <Wordmark />
+        <BunkumWordmarkHero copy="Scan, score and tailor your resume against real job descriptions. Honest insights, no account needed for a quick scan." />
 
-          <div className="landing-hero__stage">
-            <div className={"landing-sticker landing-sticker--briefcase" + (reduced ? "" : " float-a")}>
-              <StickerBriefcase />
-            </div>
-            <div className={"landing-sticker landing-sticker--magnifier" + (reduced ? "" : " float-b")}>
-              <StickerMagnifier />
-            </div>
-            <div className={"landing-sticker landing-sticker--spark" + (reduced ? "" : " float-c")}>
-              <StickerSpark />
-            </div>
-            <div className={"landing-sticker landing-sticker--card" + (reduced ? "" : " float-b")}>
-              <StickerCard />
-            </div>
-            <div className={"landing-sticker landing-sticker--check" + (reduced ? "" : " float-a")}>
-              <StickerCheck />
-            </div>
-            <div className={"landing-sticker landing-sticker--keyword" + (reduced ? "" : " float-c")}>
-              <StickerKeyword />
-            </div>
-
-            <Reveal className="landing-resume-wrap">
-              <article className={"landing-resume" + (reduced ? "" : " resume-float")} aria-label="Illustrated resume preview">
-                <div className="landing-resume__note">ATS-friendly ?</div>
-                <div className="landing-resume__top">
-                  <div>
-                    <p className="landing-resume__name">ALEX<br />MORGAN</p>
-                    <p className="landing-resume__role">Product Designer ? NYC</p>
-                  </div>
-                  <div className="landing-resume__score" aria-label="Match score 86 out of 100">
-                    <strong>86</strong>
-                    <span>Match</span>
-                  </div>
-                </div>
-                <div className="landing-resume__section">
-                  <p className="landing-resume__label">Experience</p>
-                  <div className="landing-resume__line landing-resume__line--w90" />
-                  <div className="landing-resume__line landing-resume__line--w75" />
-                  <div className="landing-resume__line landing-resume__line--w60" />
-                </div>
-                <div className="landing-resume__section">
-                  <p className="landing-resume__label">Skills</p>
-                  <div className="landing-resume__tags">
-                    <span className="landing-tag landing-tag--hit">React</span>
-                    <span className="landing-tag landing-tag--hit">TypeScript</span>
-                    <span className="landing-tag landing-tag--hit">Figma</span>
-                    <span className="landing-tag landing-tag--miss">+ SQL</span>
-                    <span className="landing-tag">Leadership</span>
-                  </div>
-                </div>
-                <div className="landing-resume__section">
-                  <p className="landing-resume__label">Impact</p>
-                  <div className="landing-resume__line landing-resume__line--w82" />
-                  <div className="landing-resume__line landing-resume__line--w55" />
-                </div>
-                <div className="landing-resume__stamp">HIRED-READY</div>
-              </article>
-            </Reveal>
-          </div>
-
-          <div className="landing-hero__copy">
-            <Reveal>
-              <h1 className="landing-heading landing-heading--butter" style={{ fontSize: "clamp(2rem, 5.6vw, 4.6rem)", maxWidth: "980px" }}>
-                YOUR RESUME.<br />YOUR NEXT BIG MOVE.
-              </h1>
-            </Reveal>
-            <Reveal delay={80}>
-              <p className="landing-hero__lead">
-                Scan, score, and tailor your resume against real job descriptions. Understand your strengths, spot missing skills, and improve your chances of getting noticed.
-              </p>
-            </Reveal>
-            <Reveal delay={140}>
-              <div className="landing-cta-row">
-                <a className="landing-btn landing-btn--primary" href={AUTH_PATHS.signup} onClick={go(AUTH_PATHS.signup)}>
-                  Analyse your resume <span aria-hidden="true">?</span>
-                </a>
-                <a className="landing-btn landing-btn--secondary" href="#features" onClick={scrollToFeatures}>
-                  Explore features
-                </a>
-              </div>
-            </Reveal>
-          </div>
-        </section>
+        <ResumeUploadSection />
 
 
         <section className="landing-section landing-section--cream" id="how-it-works" aria-labelledby="how-heading">
@@ -451,6 +401,38 @@ export default function LandingPage() {
           </div>
         </section>
 
+        <section className="landing-section landing-section--cream" id="why-account" aria-labelledby="account-heading">
+          <div className="landing-section__inner landing-account">
+            <div className="landing-account__copy">
+              <Reveal>
+                <p className="landing-eyebrow">More with an account</p>
+                <h2 id="account-heading" className="landing-heading landing-heading--ink">Why create a ResumAI account?</h2>
+                <p className="landing-lead landing-lead--ink">A quick scan is free for everyone. An account is for when you want ResumAI to remember your work and grow with you.</p>
+              </Reveal>
+              <Reveal delay={80}>
+                <a className="landing-btn landing-btn--dark landing-account__cta" href={AUTH_PATHS.signup} onClick={go(AUTH_PATHS.signup)}>
+                  Create your free account <span aria-hidden="true">→</span>
+                </a>
+              </Reveal>
+            </div>
+            <div className="landing-account__grid">
+              {ACCOUNT_PERKS.map((perk, i) => (
+                <Reveal key={perk.title} delay={i * 80}>
+                  <article className="landing-perk">
+                    <span className="landing-perk__check" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                    </span>
+                    <div>
+                      <h3 className="landing-perk__title">{perk.title}</h3>
+                      <p className="landing-perk__text">{perk.text}</p>
+                    </div>
+                  </article>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
         <section className="landing-final" aria-labelledby="final-heading">
           <div className="landing-final__sticker landing-final__sticker--a" aria-hidden="true"><StickerSpark /></div>
           <div className="landing-final__sticker landing-final__sticker--b" aria-hidden="true"><StickerCheck /></div>
@@ -461,9 +443,14 @@ export default function LandingPage() {
               <p className="landing-lead">Give your resume the attention it deserves. Start understanding your resume better with ResumAI.</p>
             </Reveal>
             <Reveal delay={100}>
-              <a className="landing-btn landing-btn--dark" href={AUTH_PATHS.signup} onClick={go(AUTH_PATHS.signup)}>
-                Get started for free <span aria-hidden="true">?</span>
-              </a>
+              <div className="landing-cta-row landing-cta-row--center">
+                <a className="landing-btn landing-btn--dark" href="#upload" onClick={scrollToId("upload", reduced)}>
+                  Analyse your resume <span aria-hidden="true">→</span>
+                </a>
+                <a className="landing-btn landing-btn--secondary-light" href={AUTH_PATHS.signup} onClick={go(AUTH_PATHS.signup)}>
+                  Create free account
+                </a>
+              </div>
             </Reveal>
           </div>
         </section>
