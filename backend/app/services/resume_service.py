@@ -364,6 +364,7 @@ def ingest_upload(
                     page_number=section.page_number,
                     canonical_name=section.canonical_name,
                     entries=section.entries,
+                    subsections=section.subsections,
                     raw_text=section.raw_text,
                     page_start=section.page_start,
                     page_end=section.page_end,
