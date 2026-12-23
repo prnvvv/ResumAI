@@ -82,8 +82,8 @@ export function stretchTargets(px: number | null, centres: number[], W: number, 
 }
 
 // ---- the resume: turns to look at the pointer, and idles gently
-export const LOOK_X = 18
-export const LOOK_Y = 22
+export const LOOK_X = 28
+export const LOOK_Y = 180
 export const TAU_LOOK = 280
 export const SPIN = 24
 export const lookAt = (nx: number, ny: number) => ({ rx: -LOOK_X * Math.max(-1, Math.min(1, ny)), ry: LOOK_Y * Math.max(-1, Math.min(1, nx)) })
@@ -357,7 +357,8 @@ export default function BunkumWordmarkHero({
         st.lookActive = true
       } else {
         st.rx = approach(st.rx, -6, dt, 420)
-        st.ry = approach(st.ry, Math.sin(now / 2200) * 10, dt, 420)
+        st.ry = st.ry + (SPIN * dt) / 1000
+        if (st.ry > 360000) st.ry -= 360000
         st.lookActive = false
       }
       busy = true
