@@ -70,6 +70,7 @@ class ExtractedSection(BaseModel):
     page_number: int | None = None
     canonical_name: str = "unclassified"
     entries: list[dict[str, Any]] = Field(default_factory=list)
+    subsections: list[dict[str, Any]] = Field(default_factory=list)
     raw_text: str = ""
     page_start: int | None = None
     page_end: int | None = None
