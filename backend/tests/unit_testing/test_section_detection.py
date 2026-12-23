@@ -17,11 +17,15 @@ from app.parsers.docx_parser import DocxParser
 from app.parsers.pdf_parser import PdfParser
 from tests.conftest import (
     make_docx,
+    make_layout_docx,
     make_no_heading_docx,
     make_pdf,
+    make_positioned_pdf,
+    make_resume_docx,
     make_structured_resume_docx,
     make_table_pdf,
     make_two_column_pdf,
+    make_two_column_table_pdf,
 )
 
 
@@ -368,6 +372,31 @@ def test_table_pdf_preserves_table_rows_and_section_text(tmp_path: Path) -> None
     assert "Python" in projects.entries[0]["technologies"]
 
 
+def test_table_in_right_column_stays_with_its_column_section(tmp_path: Path) -> None:
+    path = tmp_path / "column-table.pdf"
+    path.write_bytes(make_two_column_table_pdf())
+    parsed = PdfParser().parse(path)
+    table_block = next(block for block in parsed.blocks if block.kind == "table")
+    assert table_block.column_index == 1
+
+    normalized = normalize_document(parsed)
+    sections = {
+        section.heading: (section.canonical_name, section.raw_text)
+        for section in normalized.sections
+    }
+    assert sections == {
+        "EDUCATION": ("education", "B.Tech\nUniversity ABC"),
+        "SKILLS": ("technical_skills", "Python, SQL"),
+        "PROJECTS": (
+            "projects",
+            "Project | Stack\nResume Parser | Python, FastAPI\nPortfolio | React",
+        ),
+    }
+    assert len(normalized.tables) == 1
+    assert normalized.tables[0].rows[1] == ["Resume Parser", "Python, FastAPI"]
+    assert normalized.unclassified_content == []
+
+
 def test_multipage_pdf_records_section_page_range_and_preserves_order(tmp_path: Path) -> None:
     path = tmp_path / "multi.pdf"
     path.write_bytes(
@@ -444,3 +473,353 @@ def test_entry_extraction_edge_cases() -> None:
     assert len(degree_entries) == 1
     assert degree_entries[0]["degree"] == "B.Tech"
     assert degree_entries[0]["field_of_study"] == "Computer Science"
+
+
+def test_related_sections_remain_separate_and_preserve_displayed_headings(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "related.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 72, "WORK EXPERIENCE"),
+                    (72, 90, "Software Engineer Intern"),
+                    (72, 108, "ABC Technologies"),
+                    (72, 126, "Developed backend services."),
+                    (72, 162, "LEADERSHIP"),
+                    (72, 180, "Technical Lead, Coding Club"),
+                    (72, 198, "Managed a team of 10 students."),
+                    (72, 234, "POSITIONS OF RESPONSIBILITY"),
+                    (72, 252, "Student Coordinator"),
+                    (72, 270, "Organized technical events."),
+                    (72, 306, "POSITIONS OF RESPONSIBILITY:"),
+                    (72, 324, "Class Representative"),
+                    (72, 360, "AWARDS & RECOGNITION"),
+                    (72, 378, "Winner of Hackathon"),
+                ]
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    actual = [
+        (section.heading, section.canonical_name, section.raw_text)
+        for section in normalized.sections
+    ]
+    assert actual == [
+        (
+            "WORK EXPERIENCE",
+            "work_experience",
+            "Software Engineer Intern\nABC Technologies\nDeveloped backend services.",
+        ),
+        (
+            "LEADERSHIP",
+            "leadership_experience",
+            "Technical Lead, Coding Club\nManaged a team of 10 students.",
+        ),
+        (
+            "POSITIONS OF RESPONSIBILITY",
+            "positions_of_responsibility",
+            "Student Coordinator\nOrganized technical events.",
+        ),
+        (
+            "POSITIONS OF RESPONSIBILITY:",
+            "positions_of_responsibility",
+            "Class Representative",
+        ),
+        ("AWARDS & RECOGNITION", "achievements", "Winner of Hackathon"),
+    ]
+    assert normalized.unclassified_content == []
+    assert normalized.candidate_headings == [
+        "WORK EXPERIENCE",
+        "LEADERSHIP",
+        "POSITIONS OF RESPONSIBILITY",
+        "POSITIONS OF RESPONSIBILITY:",
+        "AWARDS & RECOGNITION",
+    ]
+
+
+def test_two_column_resume_extracts_each_column_section_and_header(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "two-column-full.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 50, "ADA LOVELACE"),
+                    (72, 68, "ada@example.com"),
+                    (340, 50, "+1 555 0100"),
+                    (340, 68, "github.com/ada"),
+                    (72, 110, "EDUCATION"),
+                    (72, 128, "B.Tech"),
+                    (72, 146, "University ABC"),
+                    (72, 182, "TECHNICAL SKILLS"),
+                    (72, 200, "Python, Java"),
+                    (72, 218, "React, FastAPI"),
+                    (340, 110, "WORK EXPERIENCE"),
+                    (340, 128, "Software Intern"),
+                    (340, 146, "Company XYZ"),
+                    (340, 182, "PROJECTS"),
+                    (340, 200, "Resume Scanner"),
+                    (340, 218, "Built a parsing system"),
+                ]
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    sections = {
+        section.heading: (section.canonical_name, section.raw_text)
+        for section in normalized.sections
+    }
+    assert sections == {
+        "Header": (
+            "contact_information",
+            "ADA LOVELACE\n+1 555 0100\nada@example.com\ngithub.com/ada",
+        ),
+        "EDUCATION": ("education", "B.Tech\nUniversity ABC"),
+        "TECHNICAL SKILLS": ("technical_skills", "Python, Java\nReact, FastAPI"),
+        "WORK EXPERIENCE": ("work_experience", "Software Intern\nCompany XYZ"),
+        "PROJECTS": ("projects", "Resume Scanner\nBuilt a parsing system"),
+    }
+    assert normalized.unclassified_content == []
+    assert normalized.sections[0].page_start == 1
+    assert normalized.sections[0].page_end == 1
+
+
+def test_preamble_content_that_is_not_identifiable_is_not_absorbed_into_header(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "preamble.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 72, "ADA LOVELACE"),
+                    (72, 90, "ada@example.com"),
+                    (72, 108, "Backend engineer building reliable systems"),
+                    (72, 144, "EXPERIENCE"),
+                    (72, 162, "Software Engineer - Acme (2021 - Present)"),
+                ]
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    assert [section.heading for section in normalized.sections] == ["Header", "EXPERIENCE"]
+    assert normalized.sections[0].raw_text == "ADA LOVELACE\nada@example.com"
+    assert normalized.sections[1].raw_text == "Software Engineer - Acme (2021 - Present)"
+    assert normalized.unclassified_content == [
+        {
+            "raw_text": "Backend engineer building reliable systems",
+            "page_number": 1,
+            "reason": "no_section_match",
+        }
+    ]
+
+
+def test_section_continuation_across_pages_preserves_page_references(tmp_path: Path) -> None:
+    path = tmp_path / "continued.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 72, "ADA LOVELACE"),
+                    (72, 90, "ada@example.com"),
+                    (72, 126, "WORK EXPERIENCE"),
+                    (72, 144, "Software Engineer"),
+                    (72, 162, "Built backend services."),
+                ],
+                [
+                    (72, 72, "Managed a team of five engineers."),
+                    (72, 108, "EDUCATION"),
+                    (72, 126, "B.Tech, University ABC"),
+                ],
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    work = next(
+        section for section in normalized.sections if section.canonical_name == "work_experience"
+    )
+    assert work.heading == "WORK EXPERIENCE"
+    assert work.raw_text == (
+        "Software Engineer\nBuilt backend services.\nManaged a team of five engineers."
+    )
+    assert (work.page_start, work.page_end) == (1, 2)
+    education = next(
+        section for section in normalized.sections if section.canonical_name == "education"
+    )
+    assert (education.page_start, education.page_end) == (2, 2)
+
+
+def test_single_column_right_aligned_dates_and_locations_are_not_a_column(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "right-aligned.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 72, "ADA LOVELACE"),
+                    (72, 90, "ada@example.com"),
+                    (72, 126, "WORK EXPERIENCE"),
+                    (72, 144, "Software Engineer"),
+                    (400, 144, "Jan 2021 - Present"),
+                    (72, 162, "Analytical Engines, London"),
+                    (400, 162, "London, UK"),
+                    (72, 180, "Built backend ingestion pipelines."),
+                    (72, 216, "EDUCATION"),
+                    (72, 234, "B.S. Computer Science"),
+                    (400, 234, "2020 - 2024"),
+                    (72, 252, "University of London"),
+                    (400, 252, "London, UK"),
+                ]
+            ]
+        )
+    )
+    parsed = PdfParser().parse(path)
+    assert {block.column_index for block in parsed.blocks} == {0}
+
+    normalized = normalize_document(parsed)
+    sections = {section.heading: section.raw_text for section in normalized.sections}
+    assert sections == {
+        "Header": "ADA LOVELACE\nada@example.com",
+        "WORK EXPERIENCE": (
+            "Software Engineer\nJan 2021 - Present\nAnalytical Engines, London\n"
+            "London, UK\nBuilt backend ingestion pipelines."
+        ),
+        "EDUCATION": "B.S. Computer Science\n2020 - 2024\nUniversity of London\nLondon, UK",
+    }
+    assert normalized.unclassified_content == []
+
+
+def test_narrow_sidebar_sections_remain_separate_from_main_column(tmp_path: Path) -> None:
+    path = tmp_path / "sidebar.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (36, 60, "ADA LOVELACE"),
+                    (36, 78, "ada@example.com"),
+                    (36, 130, "EDUCATION"),
+                    (36, 148, "B.Tech"),
+                    (36, 166, "University ABC"),
+                    (36, 200, "SKILLS"),
+                    (36, 218, "Python"),
+                    (36, 236, "SQL"),
+                    (200, 130, "WORK EXPERIENCE"),
+                    (200, 148, "Software Engineer"),
+                    (200, 166, "Company XYZ"),
+                    (200, 184, "Built reliable backend services."),
+                    (200, 220, "PROJECTS"),
+                    (200, 238, "Resume Scanner"),
+                    (200, 256, "Built a parsing system"),
+                ]
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    sections = {
+        section.heading: (section.canonical_name, section.raw_text)
+        for section in normalized.sections
+    }
+    assert sections == {
+        "Header": ("contact_information", "ADA LOVELACE\nada@example.com"),
+        "EDUCATION": ("education", "B.Tech\nUniversity ABC"),
+        "SKILLS": ("technical_skills", "Python\nSQL"),
+        "WORK EXPERIENCE": (
+            "work_experience",
+            "Software Engineer\nCompany XYZ\nBuilt reliable backend services.",
+        ),
+        "PROJECTS": ("projects", "Resume Scanner\nBuilt a parsing system"),
+    }
+    assert normalized.unclassified_content == []
+
+
+def test_two_column_section_continues_across_pages_by_column(tmp_path: Path) -> None:
+    path = tmp_path / "two-column-multipage.pdf"
+    path.write_bytes(
+        make_positioned_pdf(
+            [
+                [
+                    (72, 72, "ADA LOVELACE"),
+                    (72, 90, "ada@example.com"),
+                    (72, 126, "EDUCATION"),
+                    (72, 144, "B.Tech"),
+                    (72, 162, "University ABC"),
+                    (340, 126, "WORK EXPERIENCE"),
+                    (340, 144, "Software Engineer"),
+                    (340, 162, "Company XYZ"),
+                ],
+                [
+                    (72, 72, "TECHNICAL SKILLS"),
+                    (72, 90, "Python, SQL"),
+                    (340, 72, "Managed a team of five engineers."),
+                    (340, 90, "Improved deployment reliability."),
+                ],
+            ]
+        )
+    )
+    normalized = normalize_document(PdfParser().parse(path))
+
+    sections = {
+        section.heading: (section.raw_text, section.page_start, section.page_end)
+        for section in normalized.sections
+    }
+    assert sections["EDUCATION"] == ("B.Tech\nUniversity ABC", 1, 1)
+    assert sections["WORK EXPERIENCE"] == (
+        "Software Engineer\nCompany XYZ\nManaged a team of five engineers.\n"
+        "Improved deployment reliability.",
+        1,
+        2,
+    )
+    assert sections["TECHNICAL SKILLS"] == ("Python, SQL", 2, 2)
+    assert normalized.unclassified_content == []
+
+
+def test_docx_layout_table_is_flattened_by_column_but_data_table_stays_table(
+    tmp_path: Path,
+) -> None:
+    layout_path = tmp_path / "layout.docx"
+    layout_path.write_bytes(
+        make_layout_docx(
+            [
+                ["EDUCATION", "WORK EXPERIENCE"],
+                ["B.Tech", "Software Intern"],
+                ["University ABC", "Company XYZ"],
+                ["TECHNICAL SKILLS", "PROJECTS"],
+                ["Python, Java", "Resume Scanner"],
+                ["React, FastAPI", "Built a parsing system"],
+            ]
+        )
+    )
+    normalized = normalize_document(DocxParser().parse(layout_path))
+
+    actual = [
+        (section.heading, section.canonical_name, section.raw_text)
+        for section in normalized.sections
+    ]
+    assert actual == [
+        ("Header", "contact_information", "Ada Lovelace\nada@example.com"),
+        ("EDUCATION", "education", "B.Tech\nUniversity ABC"),
+        ("TECHNICAL SKILLS", "technical_skills", "Python, Java\nReact, FastAPI"),
+        ("WORK EXPERIENCE", "work_experience", "Software Intern\nCompany XYZ"),
+        ("PROJECTS", "projects", "Resume Scanner\nBuilt a parsing system"),
+    ]
+    assert normalized.tables == []
+    assert normalized.unclassified_content == []
+
+    data_path = tmp_path / "data.docx"
+    data_path.write_bytes(make_resume_docx())
+    data_normalized = normalize_document(DocxParser().parse(data_path))
+    assert len(data_normalized.tables) == 1
+    assert data_normalized.tables[0].rows == [
+        ["Project", "Stack"],
+        ["Resume Parser", "Python, FastAPI"],
+    ]
+    assert "Resume Parser | Python, FastAPI" in data_normalized.raw_text
