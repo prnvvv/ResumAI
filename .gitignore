@@ -81,6 +81,7 @@ htmlcov/
 .nox/
 .cache/
 dmypy.json
+.playwright-mcp
 
 # --- Node / Frontend ---
 node_modules/
