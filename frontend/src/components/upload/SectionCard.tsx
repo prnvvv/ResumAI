@@ -31,6 +31,7 @@ export function SectionCard({ section, index }: SectionCardProps) {
   const contentId = `section-content-${index}`
   const canonical = section.canonical_name ?? "unclassified"
   const entries = section.entries ?? []
+  const subsections = section.subsections ?? []
   const rawText = section.raw_text ?? section.content
   const confidence =
     section.confidence != null ? `${Math.round(section.confidence * 100)}%` : "Not reported"
@@ -76,6 +77,27 @@ export function SectionCard({ section, index }: SectionCardProps) {
               <dd>{pageLabel(section)}</dd>
             </div>
           </dl>
+          {subsections.length > 0 ? (
+            <div className="upload-subsections">
+              <h3 className="upload-entries__title">Subsections</h3>
+              <ul className="upload-subsections__list">
+                {subsections.map((subsection, subsectionIndex) => (
+                  <li key={`${subsection.title}-${subsectionIndex}`} className="upload-subsections__item">
+                    <h4 className="upload-subsections__title">{subsection.title}</h4>
+                    {subsection.items.length > 0 ? (
+                      <ul className="upload-subsections__items">
+                        {subsection.items.map((item, itemIndex) => (
+                          <li key={`${item}-${itemIndex}`}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="upload-entry-fields__muted">No items extracted.</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <EntryList entries={entries} />
           <div className="upload-sections__raw-block">
             <h3 className="upload-entries__title">Raw text</h3>
