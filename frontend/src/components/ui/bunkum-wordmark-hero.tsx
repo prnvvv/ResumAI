@@ -1,8 +1,7 @@
-﻿import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import imgPages from "@/assets/bunkum/pink_pages.png"
 import imgBrain from "@/assets/bunkum/brain.png"
 import imgOffer from "@/assets/bunkum/offer_letter.png"
-import imgPen from "@/assets/bunkum/pen.png"
 import imgCoffee from "@/assets/bunkum/coffee_mug.png"
 
 // #region story
@@ -147,9 +146,6 @@ const CSS =
   ".bkm-stk-keywords{left:21.7%;top:62%;width:clamp(78px,8vw,127px)}" +
   ".bkm-stk-keywords .bkm-cast__pose{transform:rotate(-2deg)}" +
   ".bkm-stk-keywords-char:hover,.bkm-stk-keywords-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pen{left:36.8%;top:1%;width:clamp(58px,5.8vw,92px)}" +
-  ".bkm-stk-pen .bkm-cast__pose{transform:rotate(10deg)}" +
-  ".bkm-stk-pen-char:hover,.bkm-stk-pen-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
   ".bkm-stk-pages{left:67.2%;top:4.5%;width:clamp(84px,8.4vw,133px)}" +
   ".bkm-stk-pages .bkm-cast__pose{transform:rotate(9deg)}" +
   ".bkm-stk-pages-char:hover,.bkm-stk-pages-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
@@ -253,7 +249,7 @@ const CSS =
   "@media (hover:hover) and (pointer:fine){.bkm-cursor{display:block}}" +
   ".bkm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
   "@media (max-width:1180px){.bkm-case{left:2px;top:4px;width:clamp(78px,9vw,112px)}.bkm-rae{right:2.5%;top:40%;width:clamp(80px,9.5vw,112px)}.bkm-jo{left:calc(50% - clamp(120px,21vw,180px) - 108px);top:54%;width:clamp(92px,11vw,132px)}}" +
-  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-stk-pages,.bkm-stk-pen,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:7%;top:52%;width:62px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
+  "@media (max-width:760px){.bkm-word{left:10px;right:10px;top:22px}.bkm-copy{display:none}.bkm-stk-pages,.bkm-stk-bulb,.bkm-stk-offer,.bkm-stk-coffee,.bkm-stk-keywords{display:none}.bkm-stk-brain{left:7%;top:52%;width:62px}.bkm-box{--w:clamp(120px,42vw,180px);top:54%}}" +
   "@media (prefers-reduced-motion:reduce){.bkm-root *{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}}"
 
 const SIG =
@@ -446,13 +442,6 @@ export default function BunkumWordmarkHero({
               </div>
               <span className="bkm-speed" style={{ right: "88%", top: "46%" }} />
             </div>
-            <div className="bkm-cast__item bkm-stk bkm-stk-pen">
-              <div className="bkm-cast__pose">
-                <div className="bkm-hit bkm-char bkm-stk-pen-char" data-cursor="Write" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                  <img src={imgPen} alt="" loading="lazy" draggable={false} />
-                </div>
-              </div>
-            </div>
             <div className="bkm-cast__item bkm-stk bkm-stk-pages">
               <div className="bkm-cast__pose">
                 <div className="bkm-hit bkm-char bkm-stk-pages-char" data-cursor="Polish" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
@@ -498,12 +487,12 @@ export default function BunkumWordmarkHero({
                           <div>
                             <p className="bkm-r-name">Alex Morgan</p>
                             <p className="bkm-r-role">Product Designer</p>
-                            <p className="bkm-r-contact">alex.morgan@email.com<br />New York, NY · portfolio.site</p>
+                            <p className="bkm-r-contact">alex.morgan@email.com<br />New York, NY � portfolio.site</p>
                           </div>
                         </div>
                         <div className="bkm-r-sec">
                           <div className="bkm-r-label">Experience</div>
-                          <div className="bkm-r-row"><span className="bkm-r-job">Senior Product Designer</span><span className="bkm-r-date">2023 — Now</span></div>
+                          <div className="bkm-r-row"><span className="bkm-r-job">Senior Product Designer</span><span className="bkm-r-date">2023 � Now</span></div>
                           <div className="bkm-r-bul"><span className="bkm-r-dot" /><div className="bkm-r-line" /></div>
                           <div className="bkm-r-bul"><span className="bkm-r-dot" /><div className="bkm-r-line m" /></div>
                           <div className="bkm-r-bul"><span className="bkm-r-dot" /><div className="bkm-r-line s" /></div>
