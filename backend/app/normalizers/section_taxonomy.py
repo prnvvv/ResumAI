@@ -347,24 +347,21 @@ for _definition in SECTION_DEFINITIONS:
 
 
 _LEADING_BULLET = re.compile(r"^[\s\-\u2013\u2014•*#●○▪▫]+")
-_TRAILING_DECOR = re.compile(r"[\s\-\u2013\u2014:]+$")
 _WHITESPACE = re.compile(r"\s+")
 _TRAILING_PARENTHETICAL = re.compile(r"\s*[\(\[].*?[\)\]]\s*$")
-_SENTENCE_END = re.compile(r"[.!?]$")
 _INLINE_SEPARATOR = re.compile(r"\s*(?::|\u2013|\u2014|\|)\s*|\s+-\s+")
 
 
 def clean_heading_text(text: str) -> str:
-    """Clean a heading line while preserving its original wording and case."""
+    """Trim decorative bullets/whitespace while preserving heading wording and punctuation."""
     cleaned = _LEADING_BULLET.sub("", text)
-    cleaned = _TRAILING_DECOR.sub("", cleaned)
     return _WHITESPACE.sub(" ", cleaned).strip()
 
 
 def canonical_for_heading(text: str) -> str | None:
     """Resolve a heading string to its canonical section name."""
     cleaned = clean_heading_text(text)
-    if not cleaned or len(cleaned) > 72 or _SENTENCE_END.search(cleaned):
+    if not cleaned or len(cleaned) > 96:
         return None
     base = _TRAILING_PARENTHETICAL.sub("", cleaned)
     key = _normalize_key(base)
@@ -398,7 +395,7 @@ def match_heading_line(text: str) -> tuple[SectionDefinition, str, str | None] |
     Returns (definition, heading_text, inline_content).
     """
     cleaned = clean_heading_text(text)
-    if not cleaned or len(cleaned) > 110 or _SENTENCE_END.search(cleaned):
+    if not cleaned or len(cleaned) > 120:
         return None
     direct = canonical_for_heading(cleaned)
     if direct:
