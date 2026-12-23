@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.normalizers.section_entries import (
+    LineFeature,
+    build_subsections,
     extract_entries,
     has_contact_details,
     heuristic_section_for_line,
@@ -68,6 +70,7 @@ class NormalizedSection:
     canonical_name: str = "unclassified"
     raw_text: str = ""
     entries: list[dict[str, Any]] = field(default_factory=list)
+    subsections: list[dict[str, Any]] = field(default_factory=list)
     page_start: int | None = None
     page_end: int | None = None
     detection_method: str = "unknown"
@@ -110,7 +113,48 @@ def _clean_inline(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip()
 
 
-def _is_visually_heading(element: _Element) -> bool:
+def _estimate_body_font_size(elements: list[_Element]) -> float | None:
+    weighted: list[tuple[float, int]] = []
+    for element in elements:
+        if (
+            element.kind == "line"
+            and element.font_size is not None
+            and element.font_size > 0
+            and element.text.strip()
+        ):
+            weighted.append((round(element.font_size, 2), len(element.text.strip())))
+    if not weighted:
+        return None
+    weighted.sort(key=lambda item: item[0])
+    total = sum(weight for _, weight in weighted)
+    running = 0
+    for size, weight in weighted:
+        running += weight
+        if running >= total / 2:
+            return size
+    return weighted[-1][0]
+
+
+def _is_strong_heading_cue(element: _Element, body_font_size: float | None) -> bool:
+    style = (element.style or "").lower()
+    if style.startswith("heading") or style in {"title", "subtitle"}:
+        return True
+    if element.font_size is not None:
+        if body_font_size is not None and body_font_size > 0:
+            if element.font_size >= body_font_size * 1.15:
+                return True
+        elif element.font_size >= 13.0:
+            return True
+    text = clean_heading_text(element.text)
+    return bool(
+        text
+        and text.isupper()
+        and 2 <= len(text) <= _MAX_HEADING_LENGTH
+        and any(character.isalpha() for character in text)
+    )
+
+
+def _is_visually_heading(element: _Element, body_font_size: float | None = None) -> bool:
     text = clean_heading_text(element.text)
     if not text or len(text) > _MAX_HEADING_LENGTH:
         return False
@@ -125,7 +169,11 @@ def _is_visually_heading(element: _Element) -> bool:
         and any(character.isalpha() for character in text)
     ):
         return True
-    return bool(element.font_size is not None and element.font_size >= 13.0)
+    if element.font_size is not None:
+        if body_font_size is not None and body_font_size > 0:
+            return element.font_size >= body_font_size * 1.15
+        return element.font_size >= 13.0
+    return False
 
 
 def _is_heading_style(element: _Element) -> bool:
@@ -133,7 +181,9 @@ def _is_heading_style(element: _Element) -> bool:
     return style.startswith("heading") or style in {"title", "subtitle"}
 
 
-def _match_single_heading(element: _Element) -> _DetectedHeading | None:
+def _match_single_heading(
+    element: _Element, body_font_size: float | None = None
+) -> _DetectedHeading | None:
     cleaned = clean_heading_text(element.text)
     if not cleaned or len(cleaned) > _MAX_HEADING_LENGTH:
         return None
@@ -144,14 +194,14 @@ def _match_single_heading(element: _Element) -> _DetectedHeading | None:
     if inline_content is not None:
         # Inline headings need a visual heading cue so ordinary content such as
         # "Languages: Python, SQL" inside a skills block is not promoted.
-        if not _is_visually_heading(element):
+        if not _is_visually_heading(element, body_font_size):
             return None
         method = "inline_heading"
         confidence = 0.92
     elif _is_heading_style(element) or (element.style or "").lower() in {"title", "subtitle"}:
         method = "heading_match"
         confidence = 0.99
-    elif _is_visually_heading(element):
+    elif _is_visually_heading(element, body_font_size):
         method = "heading_match"
         confidence = 0.95
     else:
@@ -194,12 +244,14 @@ def _heading_parts_adjacent(first: _Element, second: _Element) -> bool:
 
 
 def _detect_heading_at(
-    elements: list[_Element], index: int
+    elements: list[_Element],
+    index: int,
+    body_font_size: float | None = None,
 ) -> tuple[_DetectedHeading | None, int]:
     element = elements[index]
     if element.kind != "line":
         return None, 1
-    single = _match_single_heading(element)
+    single = _match_single_heading(element, body_font_size)
     if single is not None and single.inline_content is not None:
         return single, 1
 
@@ -233,7 +285,7 @@ def _detect_heading_at(
             bbox=element.bbox,
             column_index=element.column_index,
         )
-        matched = _match_single_heading(combined_element)
+        matched = _match_single_heading(combined_element, body_font_size)
         if matched is not None and matched.inline_content is None:
             consumed = lookahead + 1
             best = _DetectedHeading(
@@ -377,10 +429,25 @@ def _make_section(
     pages: list[int | None],
     detection_method: str,
     confidence: float,
+    elements: list[_Element] | None = None,
 ) -> NormalizedSection:
     raw = _join_lines(lines)
     page_start, page_end = _page_bounds(pages)
-    entries = extract_entries(canonical_name, lines, confidence)
+    features: list[LineFeature] | None = None
+    if elements is not None and len(elements) == len(lines):
+        features = [
+            LineFeature(
+                text=element.text,
+                page_number=element.page_number,
+                bbox=element.bbox,
+                column_index=element.column_index,
+                style=element.style,
+                is_bold=element.is_bold,
+                font_size=element.font_size,
+            )
+            for element in elements
+        ]
+    entries = extract_entries(canonical_name, lines, confidence, features=features)
     return NormalizedSection(
         heading=heading,
         content=raw,
@@ -388,6 +455,7 @@ def _make_section(
         canonical_name=canonical_name,
         raw_text=raw,
         entries=entries,
+        subsections=build_subsections(canonical_name, entries),
         page_start=page_start,
         page_end=page_end,
         detection_method=detection_method,
@@ -501,17 +569,39 @@ class _HeadingOccurrence:
     detected: _DetectedHeading
 
 
-def _find_heading_occurrences(elements: list[_Element]) -> list[_HeadingOccurrence]:
+def _should_suppress_subsection_heading(
+    detected: _DetectedHeading,
+    element: _Element,
+    current_canonical: str | None,
+    body_font_size: float | None,
+) -> bool:
+    if current_canonical != "technical_skills":
+        return False
+    if detected.definition.canonical_name not in {"languages", "technical_skills"}:
+        return False
+    return not _is_strong_heading_cue(element, body_font_size)
+
+
+def _find_heading_occurrences(
+    elements: list[_Element],
+    body_font_size: float | None = None,
+) -> list[_HeadingOccurrence]:
     occurrences: list[_HeadingOccurrence] = []
     index = 0
+    current_canonical: str | None = None
     while index < len(elements):
         element = elements[index]
         if element.kind == "line":
-            detected, consumed = _detect_heading_at(elements, index)
+            detected, consumed = _detect_heading_at(elements, index, body_font_size)
+            if detected is not None and _should_suppress_subsection_heading(
+                detected, element, current_canonical, body_font_size
+            ):
+                detected = None
             if detected is not None:
                 occurrences.append(
                     _HeadingOccurrence(index=index, consumed=consumed, detected=detected)
                 )
+                current_canonical = detected.definition.canonical_name
                 index += consumed
                 continue
         index += 1
@@ -576,6 +666,42 @@ def _is_header_title_like(text: str) -> bool:
     return not (guess is not None and guess[0] != "contact_information")
 
 
+def _is_location_like(text: str) -> bool:
+    cleaned = clean_heading_text(text)
+    if not cleaned or len(cleaned) > 80 or "," not in cleaned:
+        return False
+    if _SENTENCE_END.search(cleaned) or _YEAR_RE.search(cleaned) or _BULLET_START.match(cleaned):
+        return False
+    if has_contact_details(cleaned):
+        return False
+    if _HEADER_TITLE_RE.search(cleaned):
+        return False
+    if any(marker in cleaned for marker in ("|", ";", ":", "@", "/")):
+        return False
+    words = [word.strip(".-'") for word in re.split(r"[,\s]+", cleaned) if word.strip(".-'")]
+    if not 1 <= len(words) <= 5:
+        return False
+    for word in words:
+        if not word:
+            return False
+        if word.isupper() and len(word) <= 3:
+            continue
+        if not word[:1].isupper() or not word[1:].islower():
+            return False
+    return True
+
+
+def _is_contact_placeholder(text: str) -> bool:
+    cleaned = clean_heading_text(text)
+    if not cleaned or len(cleaned) > 80 or _SENTENCE_END.search(cleaned) or _YEAR_RE.search(cleaned):
+        return False
+    words = cleaned.lower().split()
+    return 1 <= len(words) <= 5 and any(
+        keyword in words
+        for keyword in ("portfolio", "website", "link", "homepage", "website-link")
+    )
+
+
 def _classify_preamble_elements(
     elements: list[_Element],
 ) -> tuple[list[_Element], list[_Element]]:
@@ -587,7 +713,11 @@ def _classify_preamble_elements(
         if element.kind != "line":
             unclassified_elements.append(element)
             continue
-        if has_contact_details(element.text):
+        if (
+            has_contact_details(element.text)
+            or _is_location_like(element.text)
+            or _is_contact_placeholder(element.text)
+        ):
             header_elements.append(element)
             continue
         if not seen_name and _is_header_name_like(element.text):
@@ -614,7 +744,8 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
             continue
         tables.append(NormalizedTable(page_number=block.page_number, rows=rows))
 
-    heading_occurrences = _find_heading_occurrences(elements)
+    body_font_size = _estimate_body_font_size(elements)
+    heading_occurrences = _find_heading_occurrences(elements, body_font_size)
     if not heading_occurrences:
         heuristic_sections, heuristic_unclassified = _normalize_heuristic(elements)
         return NormalizedExtraction(
@@ -642,6 +773,9 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
         (occurrence.index for occurrence in heading_occurrences),
         default=len(elements),
     )
+    global_heading_element = (
+        elements[global_first_heading] if global_first_heading < len(elements) else None
+    )
     for occurrence in heading_occurrences:
         heading_element = elements[occurrence.index]
         if not is_first_page(heading_element):
@@ -655,11 +789,24 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
     for element_index, element in enumerate(elements):
         if not is_first_page(element):
             continue
-        if element.column_index is None:
-            threshold = first_heading_by_column.get(None, global_first_heading)
-        else:
-            threshold = first_heading_by_column.get(element.column_index, len(elements))
-        if element_index < threshold:
+        if element.column_index in first_heading_by_column:
+            threshold = first_heading_by_column[element.column_index]
+            if element_index < threshold:
+                candidate_indices.add(element_index)
+            continue
+        # A narrow side column may contain no heading of its own. Only lines
+        # lying above the first global heading are preamble there; later
+        # right-aligned annotations belong to sections in the main column.
+        if (
+            global_heading_element is not None
+            and element.bbox is not None
+            and global_heading_element.bbox is not None
+            and element.page_number == global_heading_element.page_number
+        ):
+            if element.bbox[1] < global_heading_element.bbox[1] - 1.0:
+                candidate_indices.add(element_index)
+            continue
+        if element_index < global_first_heading:
             candidate_indices.add(element_index)
 
     candidate_elements = [
@@ -672,7 +819,7 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
     remaining_elements = [
         element for index, element in enumerate(elements) if index not in candidate_indices
     ]
-    remaining_occurrences = _find_heading_occurrences(remaining_elements)
+    remaining_occurrences = _find_heading_occurrences(remaining_elements, body_font_size)
 
     raw_sections: list[dict[str, Any]] = []
     current_raw_section: dict[str, Any] | None = None
@@ -756,6 +903,7 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
                 pages=[element.page_number for element in layout_order],
                 detection_method="preamble",
                 confidence=0.85,
+                elements=layout_order,
             )
         )
     for element in unclassified_preamble:
@@ -782,6 +930,7 @@ def normalize_document(document: ParsedDocument) -> NormalizedExtraction:
                 pages=section_pages,
                 detection_method=raw_section["detection_method"],
                 confidence=raw_section["confidence"],
+                elements=raw_section_elements,
             )
         )
 
