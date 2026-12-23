@@ -117,10 +117,7 @@ def _extract_tables(page: pymupdf.Page) -> list[_PageItem]:
             continue
         rows: list[list[str]] = []
         for raw_row in raw_rows or []:
-            row = [
-                " ".join(str(cell or "").split())
-                for cell in raw_row
-            ]
+            row = [" ".join(str(cell or "").split()) for cell in raw_row]
             if any(cell for cell in row):
                 rows.append(row)
         if not rows:
@@ -214,9 +211,7 @@ def _detect_column_split(items: list[_PageItem], page_width: float) -> float | N
             continue
         # Right-aligned dates, locations, or page numbers are not a second column.
         for side in (left, right):
-            side_width = max(item.bbox[2] for item in side) - min(
-                item.bbox[0] for item in side
-            )
+            side_width = max(item.bbox[2] for item in side) - min(item.bbox[0] for item in side)
             if side_width < page_width * 0.25 and all(
                 _looks_like_annotation(item.text) for item in side
             ):
@@ -226,9 +221,7 @@ def _detect_column_split(items: list[_PageItem], page_width: float) -> float | N
             # Favor splits that explain more items while penalizing items that cross
             # the gutter (usually full-width title/contact lines).
             score = (
-                float(min(len(left), len(right)))
-                + 0.25 * (len(left) + len(right))
-                - 0.6 * spanning
+                float(min(len(left), len(right))) + 0.25 * (len(left) + len(right)) - 0.6 * spanning
             )
             if score > best_score:
                 best_score = score
@@ -346,11 +339,7 @@ def _order_page_items(items: list[_PageItem], page_width: float) -> list[_PageIt
     full_width.sort(key=position_key)
 
     if not full_width:
-        return [
-            item
-            for column_index in sorted(columns)
-            for item in columns[column_index]
-        ]
+        return [item for column_index in sorted(columns) for item in columns[column_index]]
 
     ordered: list[_PageItem] = []
     last_y = float("-inf")
@@ -383,8 +372,7 @@ def _extract_page_blocks(page: pymupdf.Page, page_number: int) -> tuple[list[Par
             line
             for line in lines
             if not any(
-                table.kind == "table" and _center_inside(line.bbox, table.bbox)
-                for table in tables
+                table.kind == "table" and _center_inside(line.bbox, table.bbox) for table in tables
             )
         ]
     else:
