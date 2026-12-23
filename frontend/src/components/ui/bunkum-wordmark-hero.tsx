@@ -1,11 +1,9 @@
 ﻿import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import imgPages from "@/assets/bunkum/pink_pages.png"
 import imgBrain from "@/assets/bunkum/brain.png"
-import imgBulb from "@/assets/bunkum/idea_bulb.png"
-import imgPen from "@/assets/bunkum/pen.png"
 import imgOffer from "@/assets/bunkum/offer_letter.png"
+import imgPen from "@/assets/bunkum/pen.png"
 import imgCoffee from "@/assets/bunkum/coffee_mug.png"
-import imgKeywords from "@/assets/bunkum/keywords_tag.png"
 
 // #region story
 // Pure: geometry and easing. No React, no DOM.
@@ -152,8 +150,8 @@ const CSS =
   ".bkm-stk-pen{left:36.8%;top:9%;width:clamp(58px,5.8vw,92px)}" +
   ".bkm-stk-pen .bkm-cast__pose{transform:rotate(10deg)}" +
   ".bkm-stk-pen-char:hover,.bkm-stk-pen-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
-  ".bkm-stk-pages{left:66%;top:4.5%;width:clamp(76px,7.6vw,120px)}" +
-  ".bkm-stk-pages .bkm-cast__pose{transform:rotate(3deg)}" +
+  ".bkm-stk-pages{left:67.2%;top:4.5%;width:clamp(84px,8.4vw,133px)}" +
+  ".bkm-stk-pages .bkm-cast__pose{transform:rotate(9deg)}" +
   ".bkm-stk-pages-char:hover,.bkm-stk-pages-char[data-jolt]{animation:bkm-swing .9s cubic-bezier(.3,1.5,.5,1)}" +
   ".bkm-stk-bulb{left:81.1%;top:6.5%;width:clamp(56px,5.6vw,90px)}" +
   ".bkm-stk-bulb .bkm-cast__pose{transform:rotate(4deg)}" +
@@ -470,21 +468,6 @@ export default function BunkumWordmarkHero({
             </g>
           </svg>
           <div className="bkm-word-stickers bkm-word-stickers--front" aria-hidden="true">
-            <div className="bkm-cast__item bkm-stk bkm-stk-keywords">
-              <div className="bkm-cast__pose">
-                <div className="bkm-hit bkm-char bkm-stk-keywords-char" data-cursor="Catch" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                  <img src={imgKeywords} alt="" loading="lazy" draggable={false} />
-                </div>
-              </div>
-              <span className="bkm-speed" style={{ right: "90%", top: "44%" }} />
-            </div>
-            <div className="bkm-cast__item bkm-stk bkm-stk-bulb">
-              <div className="bkm-cast__pose">
-                <div className="bkm-hit bkm-char bkm-stk-bulb-char" data-cursor="Idea!" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
-                  <img src={imgBulb} alt="" loading="lazy" draggable={false} />
-                </div>
-              </div>
-            </div>
             <div className="bkm-cast__item bkm-stk bkm-stk-coffee">
               <div className="bkm-cast__pose">
                 <div className="bkm-hit bkm-char bkm-stk-coffee-char" data-cursor="Sip" onClick={(e) => jolt(e.currentTarget as unknown as HTMLElement)} onPointerEnter={(e) => jolt(e.currentTarget as unknown as HTMLElement)}>
