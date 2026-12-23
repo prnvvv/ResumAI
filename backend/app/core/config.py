@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -26,7 +27,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./var/resumai.db"
     auto_create_tables: bool = True
 
-    cors_origins: list[str] = Field(
+    cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
 
@@ -43,6 +44,18 @@ class Settings(BaseSettings):
     supabase_service_role_key: str | None = None
     storage_bucket: str | None = None
 
+    # Groq / evaluation layer configuration (server-side only).
+    groq_api_key: str | None = None
+    groq_model: str = "qwen/qwen3.8-27b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    groq_timeout_seconds: float = 20.0
+    groq_max_retries: int = 2
+    analysis_rubric_version: str = "1.1.0"
+    analysis_prompt_version: str = "2.0.0"
+    analysis_cache_enabled: bool = True
+    max_evaluation_input_chars: int = 120_000
+    evaluation_weights_json: str | None = None
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
@@ -55,6 +68,7 @@ class Settings(BaseSettings):
         "supabase_jwt_secret",
         "supabase_service_role_key",
         "storage_bucket",
+        "groq_api_key",
         mode="before",
     )
     @classmethod
