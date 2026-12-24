@@ -39,33 +39,25 @@ export const HERO_MASCOTS: Record<HeroSlot, { file: string; src: string }> = {
   inMV: { file: HERO_MASCOT_FILES.inMV, src: pick(HERO_MASCOT_FILES.inMV) },
 }
 
-/** Every local mascot not used in the hero goes in the marquee strip, each exactly once. */
-export const MARQUEE_FILES = [
-  "a1.webp",
-  "a2.webp",
-  "a4.webp",
-  "b1.webp",
-  "b3.webp",
-  "b8.webp",
-  "s0.webp",
-  "s1.webp",
-  "s2.webp",
-  "files.png",
-  "keywords_tag.png",
-  "laptop.png",
-  "lens.png",
-  "offer_letter.png",
-  "paranthesis.png",
-  "pen.png",
-  "shining_star.png",
-  "suitcase.png",
-] as const
+/** Cutout mascots placed around the footer: three peek over its edge, three live inside it. */
+export const FOOTER_MASCOT_FILES = {
+  peekFiles: "files.png",
+  peekPen: "pen.png",
+  peekLens: "lens.png",
+  letter: "offer_letter.png",
+  star: "shining_star.png",
+  suitcase: "suitcase.png",
+} as const
 
-const heroFiles = new Set<string>(Object.values(HERO_MASCOT_FILES))
-const marqueeSource = [...MARQUEE_FILES, ...allNames.filter((name) => !heroFiles.has(name) && !(MARQUEE_FILES as readonly string[]).includes(name))]
+export type FooterSlot = keyof typeof FOOTER_MASCOT_FILES
 
-export const MARQUEE_MASCOTS: { name: string; src: string }[] = marqueeSource
-  .filter((name) => !heroFiles.has(name))
-  .map((name) => ({ name, src: byName[name] ?? "" }))
+export const FOOTER_MASCOTS: Record<FooterSlot, { file: string; src: string }> = {
+  peekFiles: { file: FOOTER_MASCOT_FILES.peekFiles, src: pick(FOOTER_MASCOT_FILES.peekFiles) },
+  peekPen: { file: FOOTER_MASCOT_FILES.peekPen, src: pick(FOOTER_MASCOT_FILES.peekPen) },
+  peekLens: { file: FOOTER_MASCOT_FILES.peekLens, src: pick(FOOTER_MASCOT_FILES.peekLens) },
+  letter: { file: FOOTER_MASCOT_FILES.letter, src: pick(FOOTER_MASCOT_FILES.letter) },
+  star: { file: FOOTER_MASCOT_FILES.star, src: pick(FOOTER_MASCOT_FILES.star) },
+  suitcase: { file: FOOTER_MASCOT_FILES.suitcase, src: pick(FOOTER_MASCOT_FILES.suitcase) },
+}
 
 export const ALL_MASCOT_FILES = allNames

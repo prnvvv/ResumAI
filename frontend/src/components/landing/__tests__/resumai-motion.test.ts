@@ -1,23 +1,33 @@
 import { describe, expect, it } from "vitest"
 import {
+  BASE,
+  CELLS,
   CENTRES,
   DESIGN_W,
   FAR,
+  HEADER_H,
   HERO_H,
+  HERO_TOP,
   LET_GO,
   LOOK,
+  LOOK_RANGE,
   MAX,
   NEAR,
+  PAD,
   SPIN,
   STAGE_H,
+  T,
   TAU_LETTER,
   TAU_LOOK,
   THEMES,
+  TOTAL_H,
   WORD,
+  WORD_TOP,
   approach,
-  clamp01,
+  cellMid,
+  cellX,
   computeScale,
-  extrusionFor,
+  glyph,
   glyphs,
   letsGo,
   lookAt,
@@ -30,27 +40,41 @@ import {
 
 describe("resumai motion constants", () => {
   it("uses the ResumAI design constants", () => {
-    expect(WORD).toEqual(["R", "E", "S", "U", "M", "A", "I"])
-    expect(CENTRES).toEqual([106, 284, 482, 672, 888, 1104, 1259])
-    expect(DESIGN_W).toBe(1344)
-    expect(STAGE_H).toBe(756)
-    expect(HERO_H).toBe(668)
-    expect(MAX).toBe(70)
+    expect(WORD.join("")).toBe("RESUMAI")
+    expect(T).toBe(30)
+    expect(CELLS).toEqual([192, 165, 187, 187, 235, 208, 30])
+    expect(PAD).toBe(16)
+    expect(WORD_TOP).toBe(160)
+    expect(BASE).toBe(346)
+    expect(MAX).toBe(156)
     expect(NEAR).toBe(0.139)
     expect(FAR).toBe(0.462)
     expect(TAU_LETTER).toBe(105)
-    expect(LOOK).toBe(175)
-    expect(TAU_LOOK).toBe(300)
+    expect(DESIGN_W).toBe(1344)
+    expect(STAGE_H).toBe(756)
+    expect(HERO_TOP).toBe(26)
+    expect(HERO_H).toBe(730)
+    expect(HEADER_H).toBe(88)
+    expect(TOTAL_H).toBe(818)
+    expect(LOOK).toBe(40)
+    expect(LOOK_RANGE).toBe(430)
+    expect(TAU_LOOK).toBe(320)
     expect(SPIN).toBe(6)
     expect(LET_GO).toBe(5)
+  })
+
+  it("lays the seven letters across the stage with even side margins", () => {
+    expect(cellX(0)).toBe(16)
+    expect(WORD.reduce((sum, _, i) => sum + CELLS[i], 0) + 18 * (WORD.length - 1)).toBe(1312)
+    expect(CENTRES).toEqual(WORD.map((_, i) => cellMid(i)))
+    expect(CENTRES[0]).toBe(112)
+    expect(CENTRES[6]).toBe(1313)
+    for (const c of CENTRES) expect(c).toBeGreaterThan(0)
   })
 })
 
 describe("helpers", () => {
-  it("clamps, approaches and rounds", () => {
-    expect(clamp01(-2)).toBe(0)
-    expect(clamp01(0.4)).toBe(0.4)
-    expect(clamp01(4)).toBe(1)
+  it("approaches and rounds", () => {
     expect(approach(0, 10, 0, 100)).toBe(0)
     expect(approach(0, 100, 100, 105)).toBeCloseTo(100 * (1 - Math.exp(-100 / 105)), 8)
     expect(round1(12.345)).toBe(12.3)
@@ -58,66 +82,106 @@ describe("helpers", () => {
   })
 })
 
-describe("wordmark glyphs", () => {
-  it("exactly preserves the tested paths", () => {
-    expect(glyphs).toHaveLength(7)
-    expect(glyphs[0](0)).toBe(
-      "M17 184H125C172 184 196 217 196 265C196 305 180 332 152 345L200 440L147 465L92 355H80V450H17Z M80 245V297H118C141 297 141 245 118 245Z",
-    )
-    expect(glyphs[1](10)).toBe("M213 183H355V243H275V281H343V342H275V470H355V535H213Z")
-    expect(glyphs[2](0)).toBe(
-      "M540 183V244H470C452 244 452 272 470 275C530 285 570 320 570 380V540C570 595 535 625 480 625H425V560H490C502 560 508 552 508 540V385C508 368 500 362 480 358C420 350 394 320 394 265C394 215 425 183 475 183Z",
-    )
-    expect(glyphs[3](12)).toBe(
-      "M578 183H641V602C641 644 703 644 703 602V183H766V602C766 657 730 692 672 692C614 692 578 657 578 602Z",
-    )
-    expect(glyphs[4](0)).toBe(
-      "M774 183H837V205L888 274L940 205V183H1003V680H940V300L888 375L837 300V680H774Z",
-    )
-    expect(glyphs[5](7)).toBe(
-      "M1010 602V275C1010 220 1050 183 1104 183C1158 183 1198 220 1198 275V602H1135V369H1073V602Z M1073 306H1135V275C1135 235 1073 235 1073 275Z",
-    )
-    expect(glyphs[6](12)).toBe("M1228 183H1290V520H1228Z")
-  })
-
-  it("lengthens with e", () => {
-    for (const glyph of glyphs) {
-      expect(glyph(40)).not.toBe(glyph(0))
+describe("wordmark stem stretch", () => {
+  it("pulls fully near a letter centre and rests beyond FAR", () => {
+    expect(pullAt(0, DESIGN_W)).toBe(1)
+    expect(pullAt(NEAR * DESIGN_W - 5, DESIGN_W)).toBe(1)
+    expect(pullAt(NEAR * DESIGN_W + 5, DESIGN_W)).toBeLessThan(1)
+    expect(pullAt(FAR * DESIGN_W, DESIGN_W)).toBe(0)
+    expect(pullAt(DESIGN_W, DESIGN_W)).toBe(0)
+    expect(pullAt(0, 0)).toBe(0)
+    // decays monotonically between NEAR and FAR
+    let prev = 1
+    for (let d = NEAR * DESIGN_W; d <= FAR * DESIGN_W; d += 10) {
+      const next = pullAt(d, DESIGN_W)
+      expect(next).toBeLessThanOrEqual(prev + 1e-12)
+      prev = next
     }
   })
-})
 
-describe("stretch targets", () => {
-  it("is zero without a pointer", () => {
-    const out = [1, 2, 3, 4, 5, 6, 7]
-    expect(stretchTargets(null, out)).toEqual([0, 0, 0, 0, 0, 0, 0])
+  it("stretches the nearest letter most and rests everyone when nobody points", () => {
+    const out = Array(WORD.length).fill(99)
+    stretchTargets(null, out)
+    expect(out).toEqual(WORD.map(() => 0))
+
+    stretchTargets(CENTRES[2], out)
+    expect(out[2]).toBeCloseTo(MAX, 10)
+    expect(out[2]).toBeGreaterThan(out[1])
+    expect(out[1]).toBeGreaterThan(out[0])
+
+    stretchTargets(CENTRES[2] + DESIGN_W * 2, out)
+    expect(out.every((v) => v === 0)).toBe(true)
   })
 
-  it("pulls hardest under a letter centre and eases to rest by FAR", () => {
-    expect(pullAt(0, DESIGN_W)).toBe(1)
-    expect(pullAt(NEAR * DESIGN_W, DESIGN_W)).toBeCloseTo(1, 8)
-    expect(pullAt(FAR * DESIGN_W, DESIGN_W)).toBe(0)
-    expect(pullAt(-FAR * DESIGN_W, DESIGN_W)).toBe(0)
+  it("draws every letter as a stroked primitive path, never a font", () => {
+    expect(glyphs).toHaveLength(WORD.length)
+    for (const make of glyphs) {
+      for (const e of [0, 20, MAX]) {
+        const d = make(e)
+        expect(d.length).toBeGreaterThan(4)
+        expect(d).toMatch(/^[M V H L A 0-9.\-]+$/)
+        expect(d).not.toMatch(/[a-zCZQST]/)
+      }
+      expect(make(MAX)).not.toBe(make(0))
+    }
+    expect(glyph("I", 1298, 30, BASE, BASE)).toBe("M1313 0V346")
+    expect(glyph("I", 1298, 30, BASE + MAX, BASE)).toBe(`M1313 0V${BASE + MAX}`)
+    expect(glyph("?", 0, 100, BASE, BASE)).toBe("")
+  })
 
-    const out = Array(7).fill(0) as number[]
-    stretchTargets(482, out)
-    expect(out[2]).toBe(MAX)
-    expect(out.every((v) => v >= 0 && v <= MAX)).toBe(true)
-    expect(out.filter((v) => v > 0).length).toBeLessThan(7)
+  it("moves only stems: bowls, crossbars and valleys stay pinned to the resting height", () => {
+    // I: the whole letter is one stem
+    expect(glyphs[0](0)).not.toBe(glyphs[0](MAX))
 
-    let sum = 0
-    stretchTargets(100, out)
-    for (const v of out) sum += v
-    expect(sum).toBeGreaterThan(0)
+    // R: the bowl segment between the first and second stem moves is identical
+    const r0 = glyphs[0](0).split("M")
+    const r1 = glyphs[0](MAX).split("M")
+    expect(r0[2]).toBe(r1[2])
+    expect(r0[1]).toContain(`V${BASE}`)
+    expect(r1[1]).toContain(`V${BASE + MAX}`)
+
+    // E: middle bar stays at 179.3 while the bottom bar rides the stem down
+    expect(glyphs[1](0)).toContain("M241 179.3H365")
+    expect(glyphs[1](MAX)).toContain("M241 179.3H365")
+    expect(glyphs[1](0)).toContain("M241 331H391")
+    expect(glyphs[1](MAX)).toContain(`M241 ${BASE + MAX - T / 2}H391`)
+
+    // A: crossbar y stays pinned at 217.2 while its legs reach further down
+    expect(glyphs[5](0)).toContain(" 217.2H")
+    expect(glyphs[5](MAX)).toContain(" 217.2H")
+    expect(glyphs[5](0)).not.toBe(glyphs[5](MAX))
   })
 })
 
 describe("card look and Gerald's pendulum", () => {
-  it("maps pointer position to a clamped look angle", () => {
-    expect(lookAt(0, 0)).toEqual({ rx: -0, ry: 0 })
-    expect(lookAt(1, 1)).toEqual({ rx: -LOOK, ry: LOOK })
-    expect(lookAt(-1, -1)).toEqual({ rx: LOOK, ry: -LOOK })
-    expect(lookAt(4, -9)).toEqual({ rx: LOOK, ry: LOOK })
+  it("rests when the pointer is on the card or beyond its noticing range", () => {
+    expect(lookAt(0, 0)).toEqual({ rx: 0, ry: 0 })
+    expect(lookAt(LOOK_RANGE, 0)).toEqual({ rx: 0, ry: 0 })
+    expect(lookAt(0, -LOOK_RANGE - 50)).toEqual({ rx: 0, ry: 0 })
+    expect(lookAt(4000, 4000)).toEqual({ rx: 0, ry: 0 })
+  })
+
+  it("leans gently toward a nearby pointer and never past LOOK", () => {
+    const right = lookAt(220, 0)
+    expect(right.rx).toBe(0)
+    expect(right.ry).toBeGreaterThan(0)
+    const down = lookAt(0, 220)
+    expect(down.ry).toBe(0)
+    expect(down.rx).toBeLessThan(0)
+    const upLeft = lookAt(-220, -220)
+    expect(upLeft.rx).toBeGreaterThan(0)
+    expect(upLeft.ry).toBeLessThan(0)
+
+    // peaks near the card and fades farther out: far less sensitive than a full-stage look
+    expect(Math.abs(lookAt(200, 0).ry)).toBeGreaterThan(Math.abs(lookAt(420, 0).ry))
+    for (let a = 0; a < 360; a += 15) {
+      for (const dx of [30, 90, 160, 240, 320, 400]) {
+        const p = lookAt(Math.cos((a * Math.PI) / 180) * dx, Math.sin((a * Math.PI) / 180) * dx)
+        expect(Math.hypot(p.rx, p.ry)).toBeLessThanOrEqual(LOOK)
+      }
+    }
+    // the old full-stage 175 degree flip is gone: a pointer on the header barely matters
+    expect(Math.abs(lookAt(0, -500).rx)).toBeLessThan(LOOK)
   })
 
   it("dots and pokes", () => {
@@ -156,10 +220,6 @@ describe("themes", () => {
       { name: "Pistachio", bg: "#b9e27c", fg: "#1d3a12", deep: "#0f2208" },
     ])
     expect([0, 1, 2, 3, 4].map(nextTheme)).toEqual([1, 2, 3, 0, 1])
-    expect(extrusionFor(THEMES[0])).toBe("#c9ad6b")
-    expect(extrusionFor(THEMES[1])).toBe("#3d0702")
-    expect(extrusionFor(THEMES[2])).toBe("#000000")
-    expect(extrusionFor(THEMES[3])).toBe("#0f2208")
   })
 })
 
@@ -175,21 +235,26 @@ describe("computeScale", () => {
     const r2 = computeScale(850, 600)
     expect(r2.narrow).toBe(true)
     expect(r2.headerH).toBe(64)
-    expect(r2.k).toBeCloseTo(Math.min(850 / 1344, (600 - 64) / 668), 10)
+    expect(r2.k).toBeCloseTo(Math.min(850 / 1344, (600 - 64) / HERO_H), 10)
   })
 
-  it("fits the whole hero at 1440x700 and 1920x950", () => {
+  it("fits header + whole hero (mascots included) at 1440x700 and 1920x950", () => {
     const r = computeScale(1440, 700)
     expect(r.mobile).toBe(false)
     expect(r.narrow).toBe(false)
-    expect(r.k).toBeCloseTo(700 / 756, 10)
-    expect(r.headerH).toBeCloseTo(88 * (700 / 756), 10)
-    expect(r.headerH + 668 * r.k).toBeCloseTo(700, 8)
+    expect(r.k).toBeCloseTo(700 / TOTAL_H, 10)
+    expect(r.headerH).toBeCloseTo(HEADER_H * (700 / TOTAL_H), 10)
+    expect(r.headerH + HERO_H * r.k).toBeCloseTo(700, 8)
 
     const r2 = computeScale(1920, 950)
-    expect(r2.k).toBeCloseTo(950 / 756, 10)
-    expect(r2.headerH).toBeCloseTo(88 * (950 / 756), 10)
-    expect(r2.headerH + 668 * r2.k).toBeCloseTo(950, 8)
+    expect(r2.k).toBeCloseTo(950 / TOTAL_H, 10)
+    expect(r2.headerH).toBeCloseTo(HEADER_H * (950 / TOTAL_H), 10)
+    expect(r2.headerH + HERO_H * r2.k).toBeCloseTo(950, 8)
+
+    // 1440x900 is width-limited: the wordmark spans the full 1440 width
+    const r3 = computeScale(1440, 900)
+    expect(r3.k).toBeCloseTo(1440 / 1344, 10)
+    expect(r3.headerH + HERO_H * r3.k).toBeLessThanOrEqual(900)
   })
 
   it("clamps the header to 64px and computes k from the remaining height on short viewports", () => {
@@ -197,10 +262,10 @@ describe("computeScale", () => {
     expect(r.headerH).toBe(64)
     expect(r.narrow).toBe(false)
     expect(r.k).toBeCloseTo(900 / 1344, 10)
-    expect(r.headerH + 668 * r.k).toBeLessThanOrEqual(600)
+    expect(r.headerH + HERO_H * r.k).toBeLessThanOrEqual(600)
 
     const r2 = computeScale(900, 400)
     expect(r2.k).toBeGreaterThan(0)
-    expect(r2.k).toBeCloseTo((400 - 64) / 668, 10)
+    expect(r2.k).toBeCloseTo((400 - 64) / HERO_H, 10)
   })
 })
