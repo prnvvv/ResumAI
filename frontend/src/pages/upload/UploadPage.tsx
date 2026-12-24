@@ -37,6 +37,7 @@ import type {
 } from "@/lib/ingestion/types"
 import { formatBytes, validateResumeFile } from "@/lib/ingestion/validation"
 import { useAuthSession } from "@/lib/supabase/useAuthSession"
+import { takePendingResumeFile } from "@/components/landing/pendingFile"
 
 const EMPTY_CONTEXT: JobContextInput = {
   job_description: "",
@@ -227,6 +228,14 @@ export default function UploadPage() {
     clearPreview()
     setSelectedFile(file)
   }
+
+  const handleFileRef = useRef(handleFile)
+
+  // Consume a resume dropped on the landing page once this route mounts.
+  useEffect(() => {
+    const pending = takePendingResumeFile()
+    if (pending) handleFileRef.current(pending)
+  }, [])
 
   const handleRemoveFile = () => {
     if (uploading) return
