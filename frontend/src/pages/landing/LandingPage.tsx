@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import LandingHeader from "@/components/landing/LandingHeader"
-import Logo from "@/components/landing/Logo"
-import MascotMarquee from "@/components/landing/MascotMarquee"
 import ResumAIHero from "@/components/landing/ResumAIHero"
+import { FOOTER_MASCOTS } from "@/components/landing/mascots"
 import { handlePlaceholder, handleRoute } from "@/components/landing/nav"
-import { THEMES, computeScale, extrusionFor, nextTheme } from "@/components/landing/resumai-motion"
+import { THEMES, computeScale, nextTheme } from "@/components/landing/resumai-motion"
 import { AUTH_PATHS } from "@/pages/auth/router"
 import "@/styles/landing/resumai-hero.css"
 import "@/styles/landing/landing.css"
@@ -24,7 +23,7 @@ function FooterCol({
 }) {
   return (
     <div className="rsh-footer-col">
-      <h2 className="rsh-footer-h">{title}</h2>
+      <h3 className="rsh-footer-h">{title}</h3>
       <ul className="rsh-footer-list">{children}</ul>
     </div>
   )
@@ -67,7 +66,6 @@ export default function LandingPage() {
     "--blue": theme.bg,
     "--butter": theme.fg,
     "--deep": theme.deep,
-    "--extrude": extrusionFor(theme),
   } as CSSProperties
 
   return (
@@ -80,62 +78,146 @@ export default function LandingPage() {
 
       <main id="rsh-main" tabIndex={-1}>
         <ResumAIHero k={k} mobile={mobile} say={say} />
-        <MascotMarquee />
       </main>
 
       <footer className="rsh-footer">
-        <div className="rsh-footer-inner">
-          <div className="rsh-footer-brand">
-            <a href="/" className="rsh-footer-logo" aria-label="ResumAI home" onClick={handleRoute("/")}>
-              <Logo size={22} cutoutColor="#14307f" />
-              <span>ResumAI</span>
-            </a>
-            <p className="rsh-footer-tag">Make your resume work.</p>
+        <div className="rsh-footer-stage">
+          <div className="rsh-footer-peek" aria-hidden="true">
+            <img
+              className="rsh-peek rsh-peek--files"
+              src={FOOTER_MASCOTS.peekFiles.src}
+              alt=""
+              width={108}
+              height={108}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+            />
+            <img
+              className="rsh-peek rsh-peek--pen"
+              src={FOOTER_MASCOTS.peekPen.src}
+              alt=""
+              width={92}
+              height={92}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+            />
+            <img
+              className="rsh-peek rsh-peek--lens"
+              src={FOOTER_MASCOTS.peekLens.src}
+              alt=""
+              width={102}
+              height={102}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+            />
           </div>
 
-          <div className="rsh-footer-cols">
-            <FooterCol title="Product">
-              <li>
-                <a href="#" onClick={handlePlaceholder}>
-                  Features
+          <div className="rsh-footer-inner">
+            <div className="rsh-footer-lead">
+              <h2 className="rsh-footer-title">
+                Good work deserves a resume that <span>shows it.</span>
+              </h2>
+              <p className="rsh-footer-tag">
+                Honest ATS and clarity feedback, with fixes built only from what you've actually done.
+              </p>
+              <div className="rsh-footer-actions">
+                <a
+                  href={AUTH_PATHS.signup}
+                  className="rsh-footer-cta"
+                  onClick={handleRoute(AUTH_PATHS.signup)}
+                >
+                  Get started — it's free
                 </a>
-              </li>
-              <li>
-                <a href="#" onClick={handlePlaceholder}>
-                  Templates
-                </a>
-              </li>
-              <li>
-                <a href="#" onClick={handlePlaceholder}>
-                  Pricing
-                </a>
-              </li>
-            </FooterCol>
-            <FooterCol title="Company">
-              <li>
-                <a href="#" onClick={handlePlaceholder}>
-                  About
-                </a>
-              </li>
-            </FooterCol>
-            <FooterCol title="Account">
-              <li>
-                <a href={AUTH_PATHS.login} onClick={handleRoute(AUTH_PATHS.login)}>
+                <a
+                  href={AUTH_PATHS.login}
+                  className="rsh-footer-signin"
+                  onClick={handleRoute(AUTH_PATHS.login)}
+                >
                   Sign in
                 </a>
-              </li>
-              <li>
-                <a href={AUTH_PATHS.signup} onClick={handleRoute(AUTH_PATHS.signup)}>
-                  Get started
-                </a>
-              </li>
-            </FooterCol>
+              </div>
+              <img
+                className="rsh-footer-letter"
+                src={FOOTER_MASCOTS.letter.src}
+                alt=""
+                width={116}
+                height={116}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+              />
+              <img
+                className="rsh-footer-star"
+                src={FOOTER_MASCOTS.star.src}
+                alt=""
+                width={66}
+                height={66}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+              />
+            </div>
+
+            <div className="rsh-footer-cols">
+              <FooterCol title="Product">
+                <li>
+                  <a href="#" onClick={handlePlaceholder}>
+                    Features
+                  </a>
+                </li>
+                <li>
+                  <a href="#" onClick={handlePlaceholder}>
+                    Templates
+                  </a>
+                </li>
+                <li>
+                  <a href="#" onClick={handlePlaceholder}>
+                    Pricing
+                  </a>
+                </li>
+              </FooterCol>
+              <FooterCol title="Company">
+                <li>
+                  <a href="#" onClick={handlePlaceholder}>
+                    About
+                  </a>
+                </li>
+              </FooterCol>
+              <FooterCol title="Account">
+                <li>
+                  <a href={AUTH_PATHS.login} onClick={handleRoute(AUTH_PATHS.login)}>
+                    Sign in
+                  </a>
+                </li>
+                <li>
+                  <a href={AUTH_PATHS.signup} onClick={handleRoute(AUTH_PATHS.signup)}>
+                    Get started
+                  </a>
+                </li>
+              </FooterCol>
+            </div>
           </div>
-        </div>
-        <div className="rsh-footer-bottom">
-          <div className="rsh-footer-bottom-inner">
-            <p>© 2026 ResumAI</p>
+
+          <div className="rsh-footer-bottom">
+            <div className="rsh-footer-bottom-inner">
+              <p className="rsh-footer-copy">© 2026 ResumAI</p>
+              <p className="rsh-footer-note">Built for the work you've already done.</p>
+            </div>
           </div>
+
+          <img
+            className="rsh-footer-suitcase"
+            src={FOOTER_MASCOTS.suitcase.src}
+            alt=""
+            width={104}
+            height={104}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+          />
         </div>
       </footer>
 

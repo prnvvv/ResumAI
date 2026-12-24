@@ -3,15 +3,16 @@ import type { RefObject } from "react"
 type ResumeCardProps = {
   lookRef: RefObject<HTMLDivElement | null>
   spinRef: RefObject<HTMLDivElement | null>
+  boxRef?: RefObject<HTMLDivElement | null>
 }
 
 /**
  * The 3D resume card: .pose > .look > .spin > .body.
  * The front always faces the viewer at load; the back shows the AI score ring.
  */
-export default function ResumeCard({ lookRef, spinRef }: ResumeCardProps) {
+export default function ResumeCard({ lookRef, spinRef, boxRef }: ResumeCardProps) {
   return (
-    <div className="rsh-box" aria-hidden="true">
+    <div ref={boxRef} className="rsh-box" aria-hidden="true">
       <div className="rsh-pose">
         <div ref={lookRef} className="rsh-look">
           <div ref={spinRef} className="rsh-spin">

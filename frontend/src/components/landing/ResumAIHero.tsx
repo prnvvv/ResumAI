@@ -11,10 +11,16 @@ import {
 import ResumeCard from "./ResumeCard"
 import { HERO_MASCOTS } from "./mascots"
 import {
+  BASE,
   DESIGN_W,
+  HERO_H,
+  HERO_TOP,
   SPIN,
+  T,
   TAU_LETTER,
   TAU_LOOK,
+  WORD,
+  WORD_TOP,
   approach,
   glyphs,
   letsGo,
@@ -31,6 +37,7 @@ import { setPendingResumeFile } from "./pendingFile"
 type El = SVGElement | HTMLElement
 
 type HeroState = {
+  // Wordmark stem stretch: current extra length and its target per letter.
   e: number[]
   tg: number[]
   rx: number
@@ -103,23 +110,59 @@ type ResumAIHeroProps = {
 }
 
 const YELLOW_STARS: readonly (readonly [number, number, number])[] = [
-  [197, 166, 22],
-  [184, 182, 12],
-  [474, 491, 18],
-  [486, 505, 11],
-  [1204, 628, 15],
+  [62, 252, 18],
+  [1148, 312, 16],
+  [466, 614, 14],
+  [1104, 616, 15],
 ]
 const OUTLINE_STARS: readonly (readonly [number, number, number])[] = [
-  [404, 353, 17],
-  [1222, 613, 15],
+  [208, 318, 15],
+  [1300, 606, 15],
 ]
 const LAVENDER_STARS: readonly (readonly [number, number, number])[] = [
-  [724, 293, 17],
-  [734, 305, 10],
+  [886, 502, 15],
+  [898, 514, 9],
 ]
 const FAINT_STARS: readonly (readonly [number, number, number])[] = [
-  [895, 489, 12],
-  [1224, 636, 50],
+  [610, 562, 12],
+  [1288, 634, 46],
+]
+
+/** Gerald hangs from the outer bottom corner of the A's right leg; he rides its stretch. */
+const GERALD_PIVOT: readonly [number, number] = [1265, WORD_TOP + BASE]
+/** Index of the A in WORD; its stretched height moves Gerald with the leg. */
+const A_INDEX = WORD.indexOf("A")
+
+/**
+ * Three cutout mascots sit on top of the wordmark's upper edge, in front of the letters.
+ * Boxes are viewBox px, slightly larger than the original mockup cutouts; the bottom edge
+ * overlaps the top bar so each one visibly perches on the stroke.
+ */
+const BOOP_MASCOTS: readonly {
+  name: string
+  src: string
+  x: number
+  y: number
+  w: number
+  h: number
+  label: string
+  delay: string
+}[] = [
+  { name: "neck_tie", src: HERO_MASCOTS.topR.src, x: 44, y: 40, w: 134, h: 134, label: "Boop the necktie mascot", delay: "a" },
+  { name: "idea_bulb", src: HERO_MASCOTS.inU.src, x: 660, y: 62, w: 104, h: 112, label: "Boop the idea bulb", delay: "b" },
+  { name: "pink_pages", src: HERO_MASCOTS.onAI.src, x: 870, y: 40, w: 126, h: 136, label: "Boop the notes mascot", delay: "c" },
+]
+
+/**
+ * Dotted arcs radiating from the 3D resume card's centre to the small feature pills.
+ * Starts sit under the card; the bead follows each arc from the card outward.
+ */
+const CARD_LINKS: readonly { id: string; d: string; delay: string; dur: string; dot: string }[] = [
+  { id: "score", d: "M668 497Q930 515 856 374", delay: "-0.5s", dur: "2.6s", dot: "0.85s" },
+  { id: "scan", d: "M668 497Q588 478 506 422", delay: "-1.7s", dur: "2.9s", dot: "1s" },
+  { id: "ok", d: "M668 497Q762 548 813 476", delay: "-1.1s", dur: "2.3s", dot: "0.8s" },
+  { id: "drop", d: "M668 497Q710 715 818 634", delay: "-2.1s", dur: "3.1s", dot: "1.05s" },
+  { id: "optimized", d: "M668 497Q594 706 556 668", delay: "-0.2s", dur: "3s", dot: "0.95s" },
 ]
 
 function starPath(size: number): string {
@@ -206,29 +249,32 @@ function SearchIcon() {
 
 function ThemedTagline({ mobile = false }: { mobile?: boolean }) {
   return (
-    <p className={"rsh-tagline" + (mobile ? " rsh-tagline--mobile" : "")} style={mobile ? undefined : ({ left: 18, top: 546, width: 340 } as CSSProperties)}>
-      <strong>MAKE YOUR RESUME WORK.</strong> — AI-powered resume analysis that gets you hired.
+    <p
+      className={"rsh-tagline" + (mobile ? " rsh-tagline--mobile" : "")}
+      style={mobile ? undefined : ({ left: 68, top: 672, width: 372 } as CSSProperties)}
+    >
+      <strong>THE WORK IS ALREADY THERE. LET'S MAKE SURE YOUR RESUME SHOWS IT.</strong> — Score your
+      resume for ATS fit, clarity and role match, then fix what matters.
     </p>
   )
 }
 
 export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
   const rootRef = useRef<HTMLElement | null>(null)
-  // The box whose width maps 1:1 onto the 1344-unit design space: the scaled stage on desktop, the cropped wordmark on mobile.
+  // The box whose width maps 1:1 onto the 1344-unit design space (scaled stage or mobile crop).
   const frameRef = useRef<HTMLDivElement | null>(null)
   const lookRef = useRef<HTMLDivElement | null>(null)
   const spinRef = useRef<HTMLDivElement | null>(null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
   const geraldRef = useRef<SVGGElement | null>(null)
-  const faceRefs = useRef<(SVGPathElement | null)[]>([])
-  const clipRefs = useRef<(SVGPathElement | null)[]>([])
-  const extRefs = useRef<(SVGPathElement | null)[]>([])
-  const bevelRefs = useRef<(SVGPathElement | null)[]>([])
   const cursorRef = useRef<HTMLDivElement | null>(null)
   const labelRef = useRef<HTMLSpanElement | null>(null)
+  const letterRefs = useRef<(SVGPathElement | null)[]>([])
 
   const stRef = useRef<HeroState>(createInitialState())
   const [dragOver, setDragOver] = useState(false)
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "")
+  const glyphId = (i: number) => `rsh-glyph-${uid}-${i}`
 
   const put = (el: El | null | undefined, prop: string, val: string) => {
     if (!el) return
@@ -304,19 +350,15 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
 
     let busy = false
 
-    // Wordmark: each stem lengthens toward the pointer and eases back.
+    // Wordmark: each straight stem lengthens toward the pointer and eases back to rest.
     stretchTargets(active ? designX : null, st.tg)
     for (let i = 0; i < glyphs.length; i++) {
       st.e[i] = st.still ? st.tg[i] : approach(st.e[i], st.tg[i], dt, TAU_LETTER)
       if (Math.abs(st.e[i] - st.tg[i]) > 0.05) busy = true
-      const d = glyphs[i](round1(st.e[i]))
-      put(faceRefs.current[i], "d", d)
-      put(clipRefs.current[i], "d", d)
-      put(extRefs.current[i], "d", d)
-      put(bevelRefs.current[i], "d", d)
+      put(letterRefs.current[i], "d", glyphs[i](round1(st.e[i])))
     }
 
-    // Gerald rides the right leg of the A; he swings when poked and lets go on every fifth poke.
+    // Gerald swings from the bottom of the A; every fifth poke makes him let go and climb back.
     if (st.still) {
       st.fall = 0
       st.fy = 0
@@ -345,18 +387,18 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
       st.gw = nw
       if (Math.abs(st.gw) > 0.01 || Math.abs(st.hy) > 0.5) busy = true
     }
-    const gy = 586 + round1(st.e[5]) + st.hy + st.fy
+    const gy = GERALD_PIVOT[1] + round1(st.e[A_INDEX] || 0) + st.hy + st.fy
     const gr = (st.ga * 180) / Math.PI + st.fr
-    put(geraldRef.current, "transform@", `translate(1166 ${round1(gy)}) rotate(${round1(gr)})`)
+    put(geraldRef.current, "transform@", `translate(${GERALD_PIVOT[0]} ${round1(gy)}) rotate(${round1(gr)})`)
 
-    // Resume card: turns toward the pointer, idles round on its own.
+    // Resume card: idles round on its own and leans only toward a nearby pointer.
     if (!st.still) {
       let look = { rx: 0, ry: 0 }
-      if (pointing && heroUp && rect.width > 0 && rect.height > 0) {
-        look = lookAt(
-          (st.px - rect.left - rect.width / 2) / (rect.width / 2),
-          (st.py - rect.top - rect.height / 2) / (rect.height / 2),
-        )
+      const box = boxRef.current
+      if (pointing && heroUp && box) {
+        const br = box.getBoundingClientRect()
+        const k = br.width > 0 ? br.width / 212 : 1
+        look = lookAt((st.px - (br.left + br.width / 2)) / k, (st.py - (br.top + br.height / 2)) / k)
       }
       st.rx = approach(st.rx, look.rx, dt, TAU_LOOK)
       st.ry = approach(st.ry, look.ry, dt, TAU_LOOK)
@@ -418,7 +460,7 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
     }
   }, [mobile])
 
-  // Window-level pointer tracking so the header and the stage share the cursor label, magnets and stretch.
+  // Window-level pointer tracking so the header and the hero share the cursor label and magnets.
   useEffect(() => {
     const closestFrom = (target: Element | null, sel: string) =>
       target && typeof target.closest === "function" ? target.closest(sel) : null
@@ -625,92 +667,73 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
     </button>
   )
 
-  // ---- SVG layers
-  const clipId = (i: number) => `rsh-clip-${uid}-${i}`
-
+  // ---- wordmark: outlined monoline glyphs built from path primitives, not a font
   const wordLayer = (viewBox: string) => (
-    <>
-      <h1 id="rsh-title" className="rsh-sr">
-        ResumAI — make your resume work.
-      </h1>
-      <svg className="rsh-word-svg" viewBox={viewBox} aria-hidden="true" focusable="false">
-        <defs>
-          {glyphs.map((_, i) => (
-            <clipPath key={i} id={clipId(i)} clipPathUnits="userSpaceOnUse">
-              <path
-                ref={(el) => {
-                  clipRefs.current[i] = el
-                }}
-                d={glyphs[i](0)}
-              />
-            </clipPath>
-          ))}
-        </defs>
-        {glyphs.map((glyph, i) => (
-          <g key={i}>
-            <path
-              ref={(el) => {
-                extRefs.current[i] = el
-              }}
-              d={glyph(0)}
-              transform="translate(0 8)"
-              fill="var(--extrude, #c9ad6b)"
-              stroke="#1e3a80"
-              strokeWidth={4}
-              strokeLinejoin="round"
-            />
-            <path
-              ref={(el) => {
-                faceRefs.current[i] = el
-              }}
-              d={glyph(0)}
-              fill="var(--butter)"
-              stroke="#1e3a80"
-              strokeWidth={3}
-              strokeLinejoin="round"
-            />
-            <path
-              ref={(el) => {
-                bevelRefs.current[i] = el
-              }}
-              d={glyph(0)}
-              fill="none"
-              stroke="#fff"
-              strokeOpacity={0.45}
-              strokeWidth={10}
-              strokeLinejoin="round"
-              clipPath={`url(#${clipId(i)})`}
-            />
+    <svg
+      className="rsh-word-svg"
+      viewBox={viewBox}
+      role="group"
+      aria-label="ResumAI wordmark and a few playful mascots"
+    >
+      <defs>
+        {glyphs.map((_, i) => (
+          <path
+            key={i}
+            id={glyphId(i)}
+            ref={(el) => {
+              letterRefs.current[i] = el
+            }}
+            d={glyphs[i](0)}
+          />
+        ))}
+      </defs>
+
+      {/* The wordmark is a stroked outline: seven raw paths with a uniform stroke weight. */}
+      <g
+        className="rsh-word-stroke"
+        transform={`translate(0 ${WORD_TOP})`}
+        style={{ strokeWidth: T }}
+        aria-hidden="true"
+      >
+        {WORD.map((ch, i) => (
+          <use key={ch + i} href={`#${glyphId(i)}`} />
+        ))}
+      </g>
+
+      {/* burst ticks: the bulb bursting above the U and the notes rustling over the M */}
+      <g className="rsh-mascot-burst" fill="none" strokeLinecap="round" aria-hidden="true">
+        <path d="M644 94l-16-11" />
+        <path d="M780 90l16-11" />
+        <path d="M1008 78l15-11" />
+        <path d="M1012 114l18-7" />
+        <path d="M196 66l15-10" />
+      </g>
+
+      {/* Mascots sit on top of the wordmark, in front of the letters, never hidden behind them. */}
+      <g className="rsh-top-mascots">
+        {BOOP_MASCOTS.map((m) => (
+          <g key={m.name} transform={`translate(${m.x} ${m.y})`}>
+            <g className={`rsh-mascot rsh-mascot--bob rsh-mascot--${m.delay}`}>
+              <g
+                className="rsh-hit rsh-perch"
+                role="button"
+                tabIndex={0}
+                aria-label={m.label}
+                data-cursor="Boop"
+                onClick={boing}
+                onKeyDown={boingKey}
+              >
+                <image href={m.src} width={m.w} height={m.h} preserveAspectRatio="xMidYMid meet" />
+              </g>
+            </g>
           </g>
         ))}
-      </svg>
-    </>
-  )
+      </g>
 
-  const mascotLayer = (viewBox: string) => (
-    <svg className="rsh-mascots" viewBox={viewBox} role="group" aria-label="Playful ResumAI mascots">
-      {/* R top: neck_tie.png — walk bob 5px and rock 3deg over 2.8s */}
-      <g transform="translate(24 172)">
-        <g className="rsh-mascot rsh-mascot--bob rsh-mascot--a">
-          <image href={HERO_MASCOTS.topR.src} width={80} height={100} preserveAspectRatio="xMidYMid meet" />
-        </g>
-      </g>
-      {/* beside the S: paper_clip.png — bob */}
-      <g transform="translate(362 499)">
-        <g className="rsh-mascot rsh-mascot--bob rsh-mascot--b">
-          <image href={HERO_MASCOTS.besideS.src} width={95} height={108} preserveAspectRatio="xMidYMid meet" />
-        </g>
-      </g>
-      {/* on the A/I: pink_pages.png — delayed bob */}
-      <g transform="translate(1120 390)">
-        <g className="rsh-mascot rsh-mascot--bob rsh-mascot--c">
-          <image href={HERO_MASCOTS.onAI.src} width={104} height={100} preserveAspectRatio="xMidYMid meet" />
-        </g>
-      </g>
-      {/* under the A's right leg: coffee_mug.png = Gerald. Pivot is the top centre of his box (1166, 586 + e[5]). */}
-      <g ref={geraldRef} transform="translate(1166 586) rotate(6.9)">
+      {/* Gerald the coffee mug hangs from the A's right foot in front of the leg and rides its stretch */}
+      <g ref={geraldRef} transform={`translate(${GERALD_PIVOT[0]} ${GERALD_PIVOT[1]}) rotate(6.9)`}>
         <g
-          className="rsh-hit"
+          className="rsh-hit rsh-poke"
           role="button"
           tabIndex={0}
           aria-label="Poke Gerald, the coffee mug"
@@ -718,32 +741,8 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
           onClick={poke}
           onKeyDown={pokeKey}
         >
-          <image href={HERO_MASCOTS.gerald.src} x={-40} y={0} width={80} height={100} preserveAspectRatio="xMidYMid meet" />
+          <image href={HERO_MASCOTS.gerald.src} x={-46} y={0} width={92} height={102} preserveAspectRatio="xMidYMid meet" />
         </g>
-      </g>
-      {/* in the U: idea_bulb.png — click for a boing */}
-      <g transform="translate(647 160)">
-        <g
-          className="rsh-perch rsh-hit"
-          role="button"
-          tabIndex={0}
-          aria-label="Boop the idea bulb"
-          data-cursor="Boop"
-          onClick={boing}
-          onKeyDown={boingKey}
-        >
-          <image href={HERO_MASCOTS.inU.src} width={52} height={56} preserveAspectRatio="xMidYMid meet" />
-        </g>
-      </g>
-      {/* in the M's valley: brain.png — still, tilted -8deg */}
-      <g transform="translate(866 205)">
-        <image
-          href={HERO_MASCOTS.inMV.src}
-          width={44}
-          height={62}
-          preserveAspectRatio="xMidYMid meet"
-          transform="rotate(-8 22 31)"
-        />
       </g>
     </svg>
   )
@@ -763,12 +762,14 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
         aria-labelledby="rsh-title"
       >
         <div className="rsh-mword" ref={frameRef}>
-          {wordLayer("0 150 1344 610")}
-          {mascotLayer("0 150 1344 610")}
+          <h1 id="rsh-title" className="rsh-sr">
+            ResumAI — make your resume work.
+          </h1>
+          {wordLayer("0 36 1344 720")}
         </div>
         <div className="rsh-mstack">
           <div className="rsh-mcard">
-            <ResumeCard lookRef={lookRef} spinRef={spinRef} />
+            <ResumeCard lookRef={lookRef} spinRef={spinRef} boxRef={boxRef} />
           </div>
           <div className="rsh-mdrop">{dropButton}</div>
           <ThemedTagline mobile />
@@ -784,31 +785,27 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
       className="rsh-hero rsh-hero--stage"
       data-rsh-pointer=""
       aria-labelledby="rsh-title"
-      style={{ height: `${668 * k}px` }}
+      style={{ height: `${HERO_H * k}px` }}
     >
       <div
         ref={frameRef}
         className="rsh-stage"
         style={{
           left: `calc(50% - ${672 * k}px)`,
-          top: `${-88 * k}px`,
+          top: `${-HERO_TOP * k}px`,
           transform: `scale(${k})`,
         }}
       >
-        <div className="rsh-dense" style={{ left: 16, top: 464, width: 86, height: 70 }} aria-hidden="true" />
-        <div className="rsh-dense" style={{ left: 1178, top: 150, width: 140, height: 152 }} aria-hidden="true" />
-        <div className="rsh-dense" style={{ left: 1012, top: 612, width: 73, height: 82 }} aria-hidden="true" />
+        <div className="rsh-dense" style={{ left: 20, top: 120, width: 90, height: 80 }} aria-hidden="true" />
+        <div className="rsh-dense" style={{ left: 1178, top: 120, width: 140, height: 120 }} aria-hidden="true" />
+        <div className="rsh-dense" style={{ left: 1000, top: 640, width: 82, height: 70 }} aria-hidden="true" />
 
-        <div className="rsh-word">{wordLayer("0 0 1344 756")}</div>
-        {mascotLayer("0 0 1344 756")}
-
-        <svg className="rsh-wires" viewBox="0 0 1344 756" aria-hidden="true" focusable="false">
-          <g fill="none" stroke="#8b93b8" strokeWidth={1.3} strokeDasharray="5 4" strokeLinecap="round">
-            <path d="M515 443Q525 470 555 476" />
-            <path d="M784 489Q815 491 826 468" />
-            <path d="M781 509Q810 517 814 540" />
-          </g>
-        </svg>
+        <div className="rsh-word">
+          <h1 id="rsh-title" className="rsh-sr">
+            ResumAI — make your resume work.
+          </h1>
+          {wordLayer("0 0 1344 756")}
+        </div>
 
         <svg className="rsh-stars" viewBox="0 0 1344 756" aria-hidden="true" focusable="false">
           {YELLOW_STARS.map(([x, y, s], i) => (
@@ -825,14 +822,29 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
               <Star x={x} y={y} size={s} fill="#a9c4ff" delay={-1.6 - i * 0.7} duration={3.6 + i * 0.5} />
             </g>
           ))}
-          <Burst cx={890} cy={437} />
-          <Burst cx={374} cy={631} />
+          <Burst cx={612} cy={618} />
+          <Burst cx={1302} cy={664} />
         </svg>
 
-        <ResumeCard lookRef={lookRef} spinRef={spinRef} />
+        {/* Curved dotted connectors radiate from the 3D resume card to the small feature pills. */}
+        <svg className="rsh-links" viewBox="0 0 1344 756" aria-hidden="true" focusable="false">
+          {CARD_LINKS.map((l) => (
+            <g key={l.id}>
+              <path className="rsh-link-dots" d={l.d} style={{ animation: `rsh-dots ${l.dot} linear infinite` }} />
+              <path
+                className="rsh-link-bead"
+                d={l.d}
+                pathLength={100}
+                style={{ animationDuration: l.dur, animationDelay: l.delay }}
+              />
+            </g>
+          ))}
+        </svg>
+
+        <ResumeCard lookRef={lookRef} spinRef={spinRef} boxRef={boxRef} />
 
         {/* Floating UI: outer box positions, inner wrapper floats, innermost element keeps its rotation. */}
-        <div className="rsh-floatabs" style={{ left: 717, top: 349, width: 101, height: 38, animationDelay: "0.34s" }}>
+        <div className="rsh-floatabs" style={{ left: 764, top: 334, width: 101, height: 38, animationDelay: "0.34s" }}>
           <div className="rsh-fl" style={{ animationDuration: "3.8s", animationDelay: "-0.6s" }}>
             <div className="rsh-pill rsh-pill--score" style={{ transform: "rotate(6deg)" }}>
               <strong>86% AI Score</strong>
@@ -841,7 +853,7 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
           </div>
         </div>
 
-        <div className="rsh-floatabs" style={{ left: 442, top: 412, width: 113, height: 23, animationDelay: "0.38s" }}>
+        <div className="rsh-floatabs" style={{ left: 392, top: 410, width: 113, height: 23, animationDelay: "0.38s" }}>
           <div className="rsh-fl" style={{ animationDuration: "4.2s", animationDelay: "-1.7s" }}>
             <div className="rsh-pill rsh-pill--scan" style={{ transform: "rotate(-5deg)" }}>
               AI Resume Scan
@@ -849,7 +861,7 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
           </div>
         </div>
 
-        <div className="rsh-floatabs" style={{ left: 798, top: 440, width: 87, height: 25, animationDelay: "0.42s" }}>
+        <div className="rsh-floatabs" style={{ left: 812, top: 460, width: 87, height: 25, animationDelay: "0.42s" }}>
           <div className="rsh-fl" style={{ animationDuration: "3.6s", animationDelay: "-2.3s" }}>
             <div className="rsh-pill rsh-pill--ok" style={{ transform: "rotate(6deg)" }}>
               ✓ 86% Score
@@ -857,13 +869,13 @@ export default function ResumAIHero({ k, mobile, say }: ResumAIHeroProps) {
           </div>
         </div>
 
-        <div className="rsh-floatabs" style={{ left: 754, top: 546, width: 155, height: 55, animationDelay: "0.46s" }}>
+        <div className="rsh-floatabs" style={{ left: 790, top: 578, width: 155, height: 55, animationDelay: "0.46s" }}>
           <div className="rsh-fl" style={{ animationDuration: "4.4s", animationDelay: "-2.8s" }}>
             {dropButton}
           </div>
         </div>
 
-        <div className="rsh-floatabs" style={{ left: 491, top: 644, width: 85, height: 24, animationDelay: "0.5s" }}>
+        <div className="rsh-floatabs" style={{ left: 470, top: 652, width: 85, height: 24, animationDelay: "0.5s" }}>
           <div className="rsh-fl" style={{ animationDuration: "4s", animationDelay: "-1.1s" }}>
             <div className="rsh-pill rsh-pill--optimized" style={{ transform: "rotate(-6deg)" }}>
               <CheckIcon />

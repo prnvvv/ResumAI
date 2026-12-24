@@ -76,7 +76,7 @@
 .rsh-word {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   pointer-events: none;
   animation: rsh-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
 }
@@ -88,19 +88,30 @@
   width: 1344px;
   height: 756px;
   overflow: hidden;
+  pointer-events: none;
+  user-select: none;
 }
 
-/* mascots (z 5) */
-.rsh-mascots {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1344px;
-  height: 756px;
-  z-index: 5;
-  overflow: hidden;
+/* Monoline geometric wordmark: raw stroked paths, uniform weight T, squared terminals. */
+.rsh-word-svg defs path {
+  fill: none;
+  stroke: none;
+}
+
+.rsh-word-stroke {
+  fill: none;
+  stroke: var(--butter);
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 2;
   pointer-events: none;
-  animation: rsh-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+/* mascots (inside the word SVG, on top of the letters) */
+.rsh-mascot-burst {
+  stroke: var(--butter);
+  stroke-width: 4px;
+  opacity: 0.9;
 }
 
 .rsh-mascot--bob {
@@ -121,6 +132,14 @@
   animation-delay: -1.3s;
 }
 
+.rsh-mascot--d {
+  animation-delay: -1.9s;
+}
+
+.rsh-mascot--e {
+  animation-delay: -2.4s;
+}
+
 .rsh-hit {
   pointer-events: auto;
   cursor: pointer;
@@ -128,41 +147,51 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.rsh-hit image {
+  filter: drop-shadow(0 5px 6px rgba(8, 16, 48, 0.28));
+}
+
 .rsh-hit:focus-visible image {
-  filter: drop-shadow(0 0 4px var(--butter));
+  filter: drop-shadow(0 0 5px var(--butter)) drop-shadow(0 4px 4px rgba(8, 16, 48, 0.3));
 }
 
 .rsh-perch {
   transform-box: fill-box;
   transform-origin: 50% 100%;
+  transition: transform 0.28s cubic-bezier(0.2, 1.8, 0.4, 1);
+}
+
+/* Hover pop (feet stay planted), click boing = original Bunkum perch animation */
+@media (hover: hover) and (pointer: fine) {
+  .rsh-perch:hover {
+    transform: scale(1.09) rotate(-3deg);
+  }
 }
 
 .rsh-perch[data-boing] {
   animation: rsh-boing 0.6s cubic-bezier(0.3, 1.8, 0.5, 1);
 }
 
-/* connectors (z 2) */
-.rsh-wires {
-  position: absolute;
-  inset: 0;
-  width: 1344px;
-  height: 756px;
-  z-index: 2;
-  overflow: visible;
-  pointer-events: none;
+/* Gerald hangs from the A's leg: he stretches from his pivot on hover and swings on click */
+.rsh-poke {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  transition: transform 0.25s cubic-bezier(0.2, 1.8, 0.4, 1);
 }
 
-.rsh-wires path {
-  animation: rsh-dash 2.6s linear infinite;
+@media (hover: hover) and (pointer: fine) {
+  .rsh-poke:hover {
+    transform: scale(1.07) rotate(2deg);
+  }
 }
 
-/* stars + burst ticks (z 2) */
+/* stars + burst ticks (z 3) */
 .rsh-stars {
   position: absolute;
   inset: 0;
   width: 1344px;
   height: 756px;
-  z-index: 2;
+  z-index: 3;
   overflow: visible;
   pointer-events: none;
   color: var(--butter);
@@ -179,16 +208,48 @@
   opacity: 0.8;
 }
 
-/* ---------- 3D resume card (z 3) ---------- */
+/* curved dotted connectors from the resume card's centre to the feature pills (between word and card) */
+.rsh-links {
+  position: absolute;
+  inset: 0;
+  width: 1344px;
+  height: 756px;
+  z-index: 4;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rsh-link-dots,
+.rsh-link-bead {
+  fill: none;
+  stroke: var(--butter);
+  stroke-linecap: round;
+}
+
+.rsh-link-dots {
+  stroke-width: 3.2px;
+  stroke-dasharray: 0.1 9.4;
+  opacity: 0.72;
+  animation: rsh-dots 0.9s linear infinite;
+}
+
+.rsh-link-bead {
+  stroke-width: 5.6px;
+  stroke-dasharray: 0.1 99.9;
+  stroke-dashoffset: 0;
+  animation: rsh-bead 2.6s linear infinite;
+}
+
+/* ---------- 3D resume card (z 4) ---------- */
 .rsh-box {
   position: absolute;
   left: 562px;
-  top: 331px;
+  top: 352px;
   width: 212px;
   height: 290px;
   perspective: 1100px;
   pointer-events: none;
-  z-index: 3;
+  z-index: 4;
   animation: rsh-card-in 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
 }
 
@@ -562,10 +623,10 @@
   color: #14224d;
 }
 
-/* ---------- floating UI (z 4) ---------- */
+/* ---------- floating UI (z 5) ---------- */
 .rsh-floatabs {
   position: absolute;
-  z-index: 4;
+  z-index: 5;
   animation: rsh-enter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -820,6 +881,8 @@
   }
 }
 
+/* rsh-boing is the original Bunkum perch boing: squash, hop, settle. */
+
 @keyframes rsh-twinkle {
   0%,
   100% {
@@ -832,15 +895,25 @@
   }
 }
 
-@keyframes rsh-dash {
+/* connectors: dots drift outward, a bead runs the full arc from the card to each feature */
+@keyframes rsh-dots {
   to {
-    stroke-dashoffset: -18;
+    stroke-dashoffset: -9.5;
+  }
+}
+
+@keyframes rsh-bead {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
   }
 }
 
 /* ---------- below 768px: stacked layout, no stage scaling ---------- */
 .rsh-hero--mobile {
-  padding: 6px 12px 30px;
+  padding: 6px 12px 64px;
 }
 
 .rsh-mword {
@@ -849,20 +922,15 @@
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
-  aspect-ratio: 1344 / 610;
+  aspect-ratio: 1344 / 720;
   animation: rsh-enter 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.rsh-mword .rsh-word-svg,
-.rsh-mword .rsh-mascots {
+.rsh-mword .rsh-word-svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-}
-
-.rsh-mword .rsh-mascots {
-  animation: none;
 }
 
 .rsh-mstack {

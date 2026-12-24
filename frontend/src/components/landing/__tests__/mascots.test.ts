@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   ALL_MASCOT_FILES,
+  FOOTER_MASCOT_FILES,
+  FOOTER_MASCOTS,
   HERO_MASCOT_FILES,
   HERO_MASCOTS,
-  MARQUEE_FILES,
-  MARQUEE_MASCOTS,
 } from "../mascots"
 
 describe("mascot asset mapping", () => {
@@ -29,19 +29,28 @@ describe("mascot asset mapping", () => {
     }
   })
 
-  it("puts the other 18 files in the marquee", () => {
-    expect(MARQUEE_FILES).toHaveLength(18)
-    expect(MARQUEE_MASCOTS.map((m) => m.name)).toEqual([...MARQUEE_FILES])
-    for (const mascot of MARQUEE_MASCOTS) expect(mascot.src).toBeTruthy()
+  it("maps the six footer slots to cutout mascots, each with a loaded src", () => {
+    expect(FOOTER_MASCOT_FILES).toEqual({
+      peekFiles: "files.png",
+      peekPen: "pen.png",
+      peekLens: "lens.png",
+      letter: "offer_letter.png",
+      star: "shining_star.png",
+      suitcase: "suitcase.png",
+    })
+    for (const slot of Object.keys(FOOTER_MASCOTS) as (keyof typeof FOOTER_MASCOTS)[]) {
+      const mascot = FOOTER_MASCOTS[slot]
+      expect(mascot.file).toBe(FOOTER_MASCOT_FILES[slot])
+      expect(ALL_MASCOT_FILES).toContain(mascot.file)
+      expect(mascot.src).toBeTruthy()
+      expect(mascot.file.endsWith(".png")).toBe(true)
+    }
   })
 
-  it("uses every local file exactly once across hero and marquee", () => {
+  it("keeps hero and footer mascots distinct", () => {
     const heroFiles = Object.values(HERO_MASCOT_FILES)
-    const marqueeFiles = MARQUEE_MASCOTS.map((m) => m.name)
-    const combined = [...heroFiles, ...marqueeFiles]
-    expect(combined).toHaveLength(24)
-    expect(new Set(combined).size).toBe(24)
-    expect([...combined].sort()).toEqual([...ALL_MASCOT_FILES].sort())
-    for (const file of heroFiles) expect(marqueeFiles).not.toContain(file)
+    const footerFiles = Object.values(FOOTER_MASCOT_FILES)
+    expect(new Set([...heroFiles, ...footerFiles]).size).toBe(12)
+    for (const file of heroFiles) expect(footerFiles).not.toContain(file)
   })
 })
