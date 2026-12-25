@@ -253,8 +253,7 @@ function ThemedTagline({ mobile = false }: { mobile?: boolean }) {
       className={"rsh-tagline" + (mobile ? " rsh-tagline--mobile" : "")}
       style={mobile ? undefined : ({ left: 68, top: 672, width: 372 } as CSSProperties)}
     >
-      <strong>THE WORK IS ALREADY THERE. LET'S MAKE SURE YOUR RESUME SHOWS IT.</strong> — Score your
-      resume for ATS fit, clarity and role match, then fix what matters.
+      <strong>THE WORK IS ALREADY THERE. LET'S MAKE SURE YOUR RESUME SHOWS IT.</strong>
     </p>
   )
 }

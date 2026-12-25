@@ -39,11 +39,8 @@ export const HERO_MASCOTS: Record<HeroSlot, { file: string; src: string }> = {
   inMV: { file: HERO_MASCOT_FILES.inMV, src: pick(HERO_MASCOT_FILES.inMV) },
 }
 
-/** Cutout mascots placed around the footer: three peek over its edge, three live inside it. */
+/** Cutout mascots placed in the footer, matching the auth page palette. */
 export const FOOTER_MASCOT_FILES = {
-  peekFiles: "files.png",
-  peekPen: "pen.png",
-  peekLens: "lens.png",
   letter: "offer_letter.png",
   star: "shining_star.png",
   suitcase: "suitcase.png",
@@ -52,9 +49,6 @@ export const FOOTER_MASCOT_FILES = {
 export type FooterSlot = keyof typeof FOOTER_MASCOT_FILES
 
 export const FOOTER_MASCOTS: Record<FooterSlot, { file: string; src: string }> = {
-  peekFiles: { file: FOOTER_MASCOT_FILES.peekFiles, src: pick(FOOTER_MASCOT_FILES.peekFiles) },
-  peekPen: { file: FOOTER_MASCOT_FILES.peekPen, src: pick(FOOTER_MASCOT_FILES.peekPen) },
-  peekLens: { file: FOOTER_MASCOT_FILES.peekLens, src: pick(FOOTER_MASCOT_FILES.peekLens) },
   letter: { file: FOOTER_MASCOT_FILES.letter, src: pick(FOOTER_MASCOT_FILES.letter) },
   star: { file: FOOTER_MASCOT_FILES.star, src: pick(FOOTER_MASCOT_FILES.star) },
   suitcase: { file: FOOTER_MASCOT_FILES.suitcase, src: pick(FOOTER_MASCOT_FILES.suitcase) },
