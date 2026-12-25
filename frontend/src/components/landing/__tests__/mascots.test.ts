@@ -29,11 +29,8 @@ describe("mascot asset mapping", () => {
     }
   })
 
-  it("maps the six footer slots to cutout mascots, each with a loaded src", () => {
+  it("maps the three footer slots to cutout mascots, each with a loaded src", () => {
     expect(FOOTER_MASCOT_FILES).toEqual({
-      peekFiles: "files.png",
-      peekPen: "pen.png",
-      peekLens: "lens.png",
       letter: "offer_letter.png",
       star: "shining_star.png",
       suitcase: "suitcase.png",
@@ -50,7 +47,7 @@ describe("mascot asset mapping", () => {
   it("keeps hero and footer mascots distinct", () => {
     const heroFiles = Object.values(HERO_MASCOT_FILES)
     const footerFiles = Object.values(FOOTER_MASCOT_FILES)
-    expect(new Set([...heroFiles, ...footerFiles]).size).toBe(12)
+    expect(new Set([...heroFiles, ...footerFiles]).size).toBe(9)
     for (const file of heroFiles) expect(footerFiles).not.toContain(file)
   })
 })

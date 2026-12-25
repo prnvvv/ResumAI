@@ -562,7 +562,7 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
-  color: #14224d;
+  color: #0d137a;
 }
 
 .rsh-ring-inner span {
@@ -620,7 +620,7 @@
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.03em;
-  color: #14224d;
+  color: #0d137a;
 }
 
 /* ---------- floating UI (z 5) ---------- */
@@ -744,8 +744,8 @@
 
 .rsh-drop[data-over] {
   background: #dfe9ff;
-  border-color: #2251d6;
-  box-shadow: 0 0 0 4px rgba(253, 228, 138, 0.6);
+  border-color: #2731e8;
+  box-shadow: 0 0 0 4px rgba(255, 233, 138, 0.6);
 }
 
 .rsh-drop-lead {

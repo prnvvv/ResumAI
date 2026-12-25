@@ -214,7 +214,7 @@ describe("card look and Gerald's pendulum", () => {
 describe("themes", () => {
   it("has the four ResumAI themes", () => {
     expect(THEMES).toEqual([
-      { name: "Cobalt", bg: "#2251d6", fg: "#fde48a", deep: "#14224d" },
+      { name: "Cobalt", bg: "#2731e8", fg: "#ffe98a", deep: "#0d137a" },
       { name: "Tomato", bg: "#ff4a2e", fg: "#6e0d05", deep: "#3d0702" },
       { name: "Night", bg: "#0c0c10", fg: "#f6f1e3", deep: "#000000" },
       { name: "Pistachio", bg: "#b9e27c", fg: "#1d3a12", deep: "#0f2208" },

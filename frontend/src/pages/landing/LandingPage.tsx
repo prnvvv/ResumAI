@@ -82,39 +82,6 @@ export default function LandingPage() {
 
       <footer className="rsh-footer">
         <div className="rsh-footer-stage">
-          <div className="rsh-footer-peek" aria-hidden="true">
-            <img
-              className="rsh-peek rsh-peek--files"
-              src={FOOTER_MASCOTS.peekFiles.src}
-              alt=""
-              width={108}
-              height={108}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-            <img
-              className="rsh-peek rsh-peek--pen"
-              src={FOOTER_MASCOTS.peekPen.src}
-              alt=""
-              width={92}
-              height={92}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-            <img
-              className="rsh-peek rsh-peek--lens"
-              src={FOOTER_MASCOTS.peekLens.src}
-              alt=""
-              width={102}
-              height={102}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-            />
-          </div>
-
           <div className="rsh-footer-inner">
             <div className="rsh-footer-lead">
               <h2 className="rsh-footer-title">

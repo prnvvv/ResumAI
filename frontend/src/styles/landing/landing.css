@@ -291,8 +291,10 @@
   position: relative;
   z-index: 2;
   flex: 1 0 auto;
-  background: #14307f;
-  color: #eef2ff;
+  /* Push the whole footer down 2cm from the hero. */
+  margin-top: 2cm;
+  background: #0d137a;
+  color: #fff6cf;
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -314,50 +316,6 @@
   margin: 0 auto;
 }
 
-/* Mascots peeking over the footer's top edge, clipped at the boundary. */
-.rsh-footer-peek {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -54px;
-  height: 54px;
-  z-index: 2;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.rsh-peek {
-  position: absolute;
-  display: block;
-  object-fit: contain;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
-.rsh-peek--files {
-  left: 55%;
-  bottom: -52px;
-  width: 108px;
-  height: 108px;
-  transform: rotate(-5deg);
-}
-
-.rsh-peek--pen {
-  left: 71%;
-  bottom: -42px;
-  width: 92px;
-  height: 92px;
-  transform: rotate(4deg);
-}
-
-.rsh-peek--lens {
-  left: 86%;
-  bottom: -50px;
-  width: 102px;
-  height: 102px;
-  transform: rotate(6deg);
-}
-
 .rsh-footer-inner {
   position: relative;
   display: grid;
@@ -375,7 +333,7 @@
 .rsh-footer-title {
   margin: 0 0 14px;
   max-width: min(14ch, calc(100% - 190px));
-  color: #fff;
+  color: #fff6cf;
   font-size: clamp(2.1rem, 2.9vw, 2.65rem);
   font-weight: 800;
   line-height: 1.03;
@@ -384,13 +342,13 @@
 }
 
 .rsh-footer-title span {
-  color: #fde48a;
+  color: #ffe98a;
 }
 
 .rsh-footer-tag {
   margin: 0;
   max-width: 38ch;
-  color: rgba(238, 242, 255, 0.78);
+  color: rgba(255, 246, 207, 0.78);
   font-size: 15px;
   font-weight: 500;
   line-height: 1.55;
@@ -411,8 +369,8 @@
   min-height: 48px;
   padding: 0 24px;
   border-radius: 999px;
-  background: #fde48a;
-  color: #14224d;
+  background: #ffe98a;
+  color: #0d137a;
   font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
@@ -438,20 +396,20 @@
   align-items: center;
   min-height: 44px;
   padding: 0 2px;
-  color: #eef2ff;
+  color: #fff6cf;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.2;
   text-decoration: none;
-  border-bottom: 1.5px solid rgba(238, 242, 255, 0.4);
+  border-bottom: 1.5px solid rgba(255, 246, 207, 0.4);
   transition:
     color 0.2s ease,
     border-color 0.2s ease;
 }
 
 .rsh-footer-signin:hover {
-  color: #fde48a;
-  border-color: #fde48a;
+  color: #ffe98a;
+  border-color: #ffe98a;
 }
 
 .rsh-footer-letter {
@@ -498,7 +456,7 @@
   line-height: 1.4;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #9db4ff;
+  color: #ffe98a;
 }
 
 .rsh-footer-list {
@@ -515,7 +473,7 @@
   display: inline-flex;
   align-items: center;
   min-height: 38px;
-  color: #eef2ff;
+  color: #fff6cf;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.3;
@@ -526,13 +484,13 @@
 }
 
 .rsh-footer-list a:hover {
-  color: #fde48a;
+  color: #ffe98a;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .rsh-footer a:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid #ffe98a;
   outline-offset: 3px;
 }
 
@@ -554,11 +512,11 @@
   margin: 0;
   font-size: 12.5px;
   line-height: 1.4;
-  color: rgba(238, 242, 255, 0.66);
+  color: rgba(255, 246, 207, 0.66);
 }
 
 .rsh-footer-note {
-  color: rgba(253, 228, 138, 0.72);
+  color: rgba(255, 233, 138, 0.72);
 }
 
 .rsh-footer-suitcase {
@@ -620,33 +578,6 @@
 }
 
 @media (max-width: 767px) {
-  .rsh-footer-peek {
-    top: -40px;
-    height: 40px;
-  }
-
-  .rsh-peek--files {
-    left: 4%;
-    bottom: -46px;
-    width: 82px;
-    height: 82px;
-  }
-
-  .rsh-peek--pen {
-    left: 50%;
-    bottom: -36px;
-    width: 68px;
-    height: 68px;
-  }
-
-  .rsh-peek--lens {
-    left: auto;
-    right: 2%;
-    bottom: -44px;
-    width: 80px;
-    height: 80px;
-  }
-
   .rsh-footer-inner {
     grid-template-columns: 1fr;
     gap: 34px;

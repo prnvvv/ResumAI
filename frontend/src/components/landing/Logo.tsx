@@ -6,7 +6,7 @@ type LogoProps = {
 }
 
 /** The 22x25 white document-and-pencil mark used in the header and footer. */
-export default function Logo({ size = 22, cutoutColor = "var(--blue, #2251d6)" }: LogoProps) {
+export default function Logo({ size = 22, cutoutColor = "var(--blue, #2731e8)" }: LogoProps) {
   const height = Math.round((size * 25) / 22)
   return (
     <svg
