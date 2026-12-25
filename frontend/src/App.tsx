@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react"
-import LandingPage from "@/pages/landing/LandingPage"
 import { isAuthPath } from "@/pages/auth/router"
+import LandingPage from "@/pages/landing/LandingPage"
 
 const AuthApp = lazy(() => import("@/pages/auth/AuthApp"))
 const UploadPage = lazy(() => import("@/pages/upload/UploadPage"))
