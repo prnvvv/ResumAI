@@ -17,6 +17,8 @@ from app.database.session import get_session_factory, init_database
 from app.domain.errors import AppError, error_payload
 from app.routers.analysis_router import router as analysis_router
 from app.routers.health_router import router as health_router
+from app.routers.input_history_router import router as input_history_router
+from app.routers.resume_builder_router import router as resume_builder_router
 from app.routers.resume_router import router as resume_router
 from app.services import resume_service
 
@@ -66,7 +68,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Guest-Token"],
         expose_headers=["X-Request-ID"],
     )
@@ -175,6 +177,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(resume_router, prefix=settings.api_v1_prefix)
+    app.include_router(resume_builder_router, prefix=settings.api_v1_prefix)
+    app.include_router(input_history_router, prefix=settings.api_v1_prefix)
     app.include_router(analysis_router, prefix=settings.api_v1_prefix)
 
     return app
