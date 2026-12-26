@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     max_zip_uncompressed_bytes: int = 50 * 1024 * 1024
     max_extracted_characters: int = 500_000
 
+    # Resume builder snapshot policy: avoid snapshotting on every keystroke.
+    resume_snapshot_every_revisions: int = 10
+    resume_snapshot_interval_minutes: int = 5
+
     supabase_url: str | None = None
     supabase_jwt_secret: str | None = None
     supabase_service_role_key: str | None = None
