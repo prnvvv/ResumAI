@@ -232,7 +232,7 @@ export function ResumeDashboardPage({ accessToken }: ResumeDashboardPageProps) {
       <a className="builder-skip" href="#builder-main">
         Skip to resumes
       </a>
-      <BuilderHeader current="dashboard" />
+      <BuilderHeader current="dashboard" authenticated />
 
       <main className="builder-main" id="builder-main">
         <div className="builder-container">

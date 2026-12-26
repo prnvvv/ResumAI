@@ -8,6 +8,9 @@ export const AUTH_PATHS = {
   verifyEmail: "/auth/verify-email",
 } as const
 
+/** Main app destination after sign-in. */
+export const SIGNED_IN_PATH = "/dashboard"
+
 export type AuthLocation = {
   pathname: string
   search: string

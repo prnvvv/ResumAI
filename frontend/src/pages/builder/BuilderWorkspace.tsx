@@ -284,7 +284,7 @@ export function BuilderWorkspace({
       <a className="builder-skip" href="#builder-main">
         Skip to resume editor
       </a>
-      <BuilderHeader current="builder" />
+      <BuilderHeader current="builder" authenticated />
 
       <main className="builder-main" id="builder-main">
         <div className="builder-container builder-workspace">

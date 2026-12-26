@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from "react"
-import { isAuthPath } from "@/pages/auth/router"
+import { SIGNED_IN_PATH, isAuthPath } from "@/pages/auth/router"
 import { isBuilderPath } from "@/pages/builder/routes"
 import LandingPage from "@/pages/landing/LandingPage"
 
 const AuthApp = lazy(() => import("@/pages/auth/AuthApp"))
 const BuilderApp = lazy(() => import("@/pages/builder/BuilderApp"))
+const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"))
 const UploadPage = lazy(() => import("@/pages/upload/UploadPage"))
 
 function normalizePath(pathname: string): string {
@@ -29,6 +30,14 @@ export default function App() {
     return (
       <Suspense fallback={null}>
         <UploadPage />
+      </Suspense>
+    )
+  }
+
+  if (path === SIGNED_IN_PATH) {
+    return (
+      <Suspense fallback={null}>
+        <DashboardPage />
       </Suspense>
     )
   }

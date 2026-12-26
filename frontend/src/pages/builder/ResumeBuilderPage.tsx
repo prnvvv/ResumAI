@@ -22,7 +22,7 @@ function BuilderStateFrame({ title, children }: { title: string; children: React
       <a className="builder-skip" href="#builder-main">
         Skip to resume builder
       </a>
-      <BuilderHeader current="builder" />
+      <BuilderHeader current="builder" authenticated />
       <main className="builder-main builder-main--centered" id="builder-main">
         <div className="builder-container">{children}</div>
       </main>
