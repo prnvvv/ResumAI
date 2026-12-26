@@ -1,11 +1,10 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AuthAlert } from "@/components/auth/AuthAlert"
 import { AuthLayout } from "@/components/auth/AuthLayout"
 import { AuthLink } from "@/components/auth/AuthLink"
-import { SignedInPanel } from "@/components/auth/SignedInPanel"
 import { resendVerificationEmail } from "@/lib/supabase/auth"
 import { useAuthSession } from "@/lib/supabase/useAuthSession"
-import { AUTH_PATHS, useAuthLocation } from "./router"
+import { AUTH_PATHS, SIGNED_IN_PATH, navigate, useAuthLocation } from "./router"
 
 export function VerifyEmailPage() {
   const location = useAuthLocation()
@@ -16,6 +15,10 @@ export function VerifyEmailPage() {
   const [submitting, setSubmitting] = useState(false)
   const [resendError, setResendError] = useState<string | null>(null)
   const [resent, setResent] = useState(false)
+
+  useEffect(() => {
+    if (!loading && session && user) navigate(SIGNED_IN_PATH, { replace: true })
+  }, [loading, session, user])
 
   const handleResend = async () => {
     if (!email) return
@@ -50,9 +53,12 @@ export function VerifyEmailPage() {
       <AuthLayout
         eyebrow="Email verified"
         title="You're all set"
-        description="Your email address is confirmed and you're signed in."
+        description="Your email address is confirmed. Taking you to your dashboard."
       >
-        <SignedInPanel message="Email verified successfully." email={user.email} />
+        <div className="auth-loading" role="status" aria-live="polite">
+          <span className="auth-spinner auth-spinner--dark" aria-hidden="true" />
+          <span>Redirecting to your dashboard…</span>
+        </div>
       </AuthLayout>
     )
   }

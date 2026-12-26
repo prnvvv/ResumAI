@@ -1,14 +1,13 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { AuthAlert } from "@/components/auth/AuthAlert"
 import { AuthField } from "@/components/auth/AuthField"
 import { AuthLayout } from "@/components/auth/AuthLayout"
 import { AuthLink } from "@/components/auth/AuthLink"
 import { AuthSubmitButton } from "@/components/auth/AuthSubmitButton"
-import { SignedInPanel } from "@/components/auth/SignedInPanel"
 import { signInWithEmail } from "@/lib/supabase/auth"
 import { useAuthSession } from "@/lib/supabase/useAuthSession"
 import { validateEmail } from "@/lib/supabase/validation"
-import { AUTH_PATHS, useAuthLocation } from "./router"
+import { AUTH_PATHS, SIGNED_IN_PATH, navigate, useAuthLocation } from "./router"
 
 type FieldErrors = {
   email?: string
@@ -27,6 +26,10 @@ export function LoginPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
+  useEffect(() => {
+    if (!sessionLoading && session && user) navigate(SIGNED_IN_PATH, { replace: true })
+  }, [sessionLoading, session, user])
+
   const validate = (): FieldErrors => {
     const errors: FieldErrors = {}
     const emailError = validateEmail(email)
@@ -44,10 +47,12 @@ export function LoginPage() {
 
     setSubmitting(true)
     const result = await signInWithEmail(email, password)
-    setSubmitting(false)
     if (!result.ok) {
+      setSubmitting(false)
       setFormError(result.message)
+      return
     }
+    navigate(SIGNED_IN_PATH, { replace: true })
   }
 
   if (sessionLoading) {
@@ -69,10 +74,13 @@ export function LoginPage() {
     return (
       <AuthLayout
         eyebrow="Welcome back"
-        title="You're signed in"
-        description="Your session is active on this device."
+        title="Opening your dashboard"
+        description="Taking you to your workspace."
       >
-        <SignedInPanel message="You're signed in." email={user.email} />
+        <div className="auth-loading" role="status" aria-live="polite">
+          <span className="auth-spinner auth-spinner--dark" aria-hidden="true" />
+          <span>Redirecting to your dashboard…</span>
+        </div>
       </AuthLayout>
     )
   }

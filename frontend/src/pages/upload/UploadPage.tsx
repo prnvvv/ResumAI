@@ -115,6 +115,10 @@ export default function UploadPage() {
     }
   }, [revokeObjectUrl])
 
+  useEffect(() => {
+    document.title = "Upload resume · ResumAI"
+  }, [])
+
   const loadStoredPreview = useCallback(
     async (
       documentId: string,
@@ -391,6 +395,9 @@ export default function UploadPage() {
                 <span className="upload-nav__user" title={user?.email ?? undefined}>
                   {user?.email ?? "Signed in"}
                 </span>
+                <a className="upload-nav__link" href="/dashboard">
+                  Dashboard
+                </a>
                 <button
                   type="button"
                   className="upload-nav__link upload-nav__button"

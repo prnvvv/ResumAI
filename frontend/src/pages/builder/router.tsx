@@ -1,11 +1,14 @@
 import clsx from "clsx"
+import { SignOutButton } from "@/components/auth/SignOutButton"
 import { handleRoute } from "@/components/landing/nav"
+import { SIGNED_IN_PATH } from "@/pages/auth/router"
 
 type BuilderHeaderProps = {
   current?: "dashboard" | "builder"
+  authenticated?: boolean
 }
 
-export function BuilderHeader({ current }: BuilderHeaderProps) {
+export function BuilderHeader({ current, authenticated = false }: BuilderHeaderProps) {
   return (
     <header className="builder-header">
       <div className="builder-container builder-header__inner">
@@ -14,6 +17,15 @@ export function BuilderHeader({ current }: BuilderHeaderProps) {
           <small>Builder</small>
         </a>
         <nav className="builder-nav" aria-label="Resume builder">
+          {authenticated ? (
+            <a
+              className="builder-nav__link"
+              href={SIGNED_IN_PATH}
+              onClick={handleRoute(SIGNED_IN_PATH)}
+            >
+              Dashboard
+            </a>
+          ) : null}
           <a
             className={clsx("builder-nav__link", current === "dashboard" && "is-current")}
             href="/resumes"
@@ -22,9 +34,16 @@ export function BuilderHeader({ current }: BuilderHeaderProps) {
           >
             My resumes
           </a>
-          <a className="builder-nav__link" href="/upload" onClick={handleRoute("/upload")}>
+          <a
+            className="builder-nav__link builder-nav__link--check"
+            href="/upload"
+            onClick={handleRoute("/upload")}
+          >
             Resume check
           </a>
+          {authenticated ? (
+            <SignOutButton className="builder-nav__link builder-nav__button" />
+          ) : null}
         </nav>
       </div>
     </header>

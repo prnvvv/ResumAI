@@ -12,7 +12,7 @@ import {
   validatePassword,
   validatePasswordConfirmation,
 } from "@/lib/supabase/validation"
-import { AUTH_PATHS, navigate } from "./router"
+import { AUTH_PATHS, SIGNED_IN_PATH, navigate } from "./router"
 
 type FieldErrors = {
   fullName?: string
@@ -60,9 +60,12 @@ export function SignUpPage() {
     }
 
     if (result.data.needsEmailVerification) {
-      navigate(`${AUTH_PATHS.verifyEmail}?email=${encodeURIComponent(email.trim().toLowerCase())}`)
+      navigate(
+        `${AUTH_PATHS.verifyEmail}?email=${encodeURIComponent(email.trim().toLowerCase())}`,
+        { replace: true },
+      )
     } else {
-      navigate(`${AUTH_PATHS.verifyEmail}?confirmed=1`)
+      navigate(SIGNED_IN_PATH, { replace: true })
     }
   }
 
